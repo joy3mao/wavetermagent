@@ -11,12 +11,6 @@
 
 # Wave Terminal Agent
 
-<div align="center">
-
-[English](README.md) | [한국어](README.ko.md) | [繁體中文](README.zh-TW.md)
-
-</div>
-
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fwavetermdev%2Fwaveterm.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fwavetermdev%2Fwaveterm?ref=badge_shield)
 
 这是基于 [Wave Terminal 原版仓库](https://github.com/wavetermdev/waveterm) 的 Agent 工作区 fork。打开 **Wave Config → Agents** 配置代理，然后在 Agent 面板选择 Codex、Claude Code 或 ACP 代理。可用模型、权限和会话操作取决于所选代理。
