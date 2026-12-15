@@ -3,45 +3,39 @@
 	<picture>
 		<source media="(prefers-color-scheme: dark)" srcset="./assets/wave-dark.png">
 		<source media="(prefers-color-scheme: light)" srcset="./assets/wave-light.png">
-		<img alt="Wave Terminal Logo" src="./assets/wave-light.png" width="240">
+		<img alt="Wave Terminal 标志" src="./assets/wave-light.png" width="240">
 	</picture>
   </a>
   <br/>
 </p>
 
-# Wave Terminal Agent
+# Wave Terminal 智能体工作区
 
-[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fwavetermdev%2Fwaveterm.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fwavetermdev%2Fwaveterm?ref=badge_shield)
+[![FOSSA 许可证检查状态](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fwavetermdev%2Fwaveterm.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fwavetermdev%2Fwaveterm?ref=badge_shield)
 
-这是基于 [Wave Terminal 原版仓库](https://github.com/wavetermdev/waveterm) 的 Agent 工作区 fork。打开 **Wave Config → Agents** 配置代理，然后在 Agent 面板选择 Codex、Claude Code 或 ACP 代理。可用模型、权限和会话操作取决于所选代理。
+本项目基于 [Wave Terminal 原版仓库](https://github.com/wavetermdev/waveterm)。打开 **Wave 配置 → 智能体（Wave Config → Agents）**，添加智能体后，即可在面板中选择 Codex、Claude Code 或兼容 ACP 的智能体。可选模型、权限和会话操作由所选智能体提供。
 
-Wave also supports durable SSH sessions that survive network interruptions and restarts, with automatic reconnection. Edit remote files with a built-in graphical editor and preview files inline without leaving the terminal.
+![Wave Terminal 工作区截图](./assets/wave-screenshot.webp)
 
-![WaveTerm Screenshot](./assets/wave-screenshot.webp)
+## 主要功能
 
-## Key Features
-
-- Agent panel with session history, workspace selection, tool calls, and interactive approval requests
-- Durable SSH Sessions - Remote terminal sessions survive connection interruptions, network changes, and Wave restarts with automatic reconnection
-- Flexible drag & drop interface to organize terminal blocks, editors, web browsers, and AI assistants
-- Built-in editor for editing remote files with syntax highlighting and modern editor features
-- Rich file preview system for remote files (markdown, images, video, PDFs, CSVs, directories)
-- Quick full-screen toggle for any block - expand terminals, editors, and previews for better visibility, then instantly return to multi-block view
-- Command Blocks for isolating and monitoring individual commands
-- One-click remote connections with full terminal and file system access
-- Secure secret storage using native system backends - store API keys and credentials locally, access them across SSH sessions
-- Rich customization including tab themes, terminal styles, and background images
-- Powerful `wsh` command system for managing your workspace from the CLI and sharing data between terminal sessions
-- Connected file management with `wsh file` - seamlessly copy and sync files between local and remote SSH hosts
+- **智能体面板**支持选择工作区、切换历史会话、查看工具调用，以及批准或拒绝执行请求。
+- **持久 SSH 会话**支持自动重连。网络中断、切换网络或重启 Wave 后，可以继续使用原来的远程终端。
+- **工作区布局**支持拖放终端、编辑器、浏览器和智能体面板。每个区块都可以单独全屏，也可以随时恢复多区块布局。
+- **文件编辑与预览**支持直接编辑远程文件并高亮语法，也可以预览 Markdown、图片、视频、PDF、CSV 和目录。
+- **命令区块**可以单独运行命令并查看执行状态。
+- **远程连接**支持一键打开远程终端和文件系统。密钥及凭据由本机系统的安全存储保存，可在 SSH 会话中使用。
+- **界面设置**支持自定义标签页主题、终端样式和背景图片。
+- **命令行工具** `wsh` 可以操作工作区并在终端会话之间共享数据。`wsh file` 支持在本机与 SSH 主机之间复制和同步文件。
 
 ## 文件与语音输入
 
-- **Files** 通过 SFTP 浏览 SSH 连接上的文件。Markdown 预览以文档所在目录解析图片，例如 `![](图片/image005.png)`。
-- **Agent 语音输入** 使用本地 SenseVoiceSmall INT8 模型。打包脚本会下载并校验缺失的模型，再将模型放入应用。首次从源码打包需要网络访问模型下载地址。见 [模型清单](build/voice-model/model.json)。
+- **文件面板（Files）** 通过 SFTP 浏览 SSH 连接上的文件。Markdown 预览以文档所在目录解析图片，例如 `![](图片/image005.png)`。
+- **智能体语音输入** 使用本地 SenseVoiceSmall INT8 模型。打包脚本会下载并校验缺失的模型，再将模型放入应用。首次从源码打包需要网络访问模型下载地址。见 [模型清单](build/voice-model/model.json)。
 
 ## 内置浏览器
 
-在 **Wave Config → Browser** 配置 Web 区块共用的代理、CDP 端口及请求头和响应头。设置保存后生效。每组请求头和响应头可以增删多行，点击 **Save** 后用于后续请求。
+在 **Wave 配置 → 浏览器（Wave Config → Browser）** 中设置网页区块共用的代理、CDP 端口及请求头和响应头。设置保存后生效。每组请求头和响应头可以增删多行，点击 **保存（Save）** 后用于后续请求。
 
 ### 浏览器代理
 
@@ -56,9 +50,9 @@ Wave also supports durable SSH sessions that survive network interruptions and r
 
 | 配置项 | 类型 | 说明 |
 | --- | --- | --- |
-| `web:proxyserver` | string | `fixed` 模式下的代理地址，例如 `http://127.0.0.1:7890` 或 `socks5://127.0.0.1:1080` |
-| `web:proxybypass` | string | `fixed` 模式下不走代理的主机，逗号分隔，例如 `*.example.com,10.0.0.0/8`。localhost 始终不走代理 |
-| `web:proxypacurl` | string | `pac` 模式下的 PAC 脚本，可以是 http(s) 地址、`file://` 地址，或本地绝对路径（如 `/path/to/proxy.pac`、`~/proxy.pac`） |
+| `web:proxyserver` | 字符串 | `fixed` 模式下的代理地址，例如 `http://127.0.0.1:7890` 或 `socks5://127.0.0.1:1080` |
+| `web:proxybypass` | 字符串 | `fixed` 模式下不走代理的主机，逗号分隔，例如 `*.example.com,10.0.0.0/8`。localhost 始终不走代理 |
+| `web:proxypacurl` | 字符串 | `pac` 模式下的 PAC 脚本，可以是 http(s) 地址、`file://` 地址，或本地绝对路径（如 `/path/to/proxy.pac`、`~/proxy.pac`） |
 
 ```json
 {
@@ -68,84 +62,67 @@ Wave also supports durable SSH sessions that survive network interruptions and r
 }
 ```
 
-> 所有 Web 区块共用代理。若页面提示代理连接失败，请检查代理地址及服务状态。
+> 所有 网页区块共用代理。若页面提示代理连接失败，请检查代理地址及服务状态。
 
 ### 设置界面
 
-在 Wave Config 中选择 **Browser** 条目，即可通过表单修改代理设置：
+在浏览器配置页修改代理时，表单会自动保存。
 
 - 下拉框修改后立即保存。
 - 文本框在失去焦点或按回车后保存。
 
-## Installation
+## 安装
 
-Wave Terminal works on macOS, Linux, and Windows.
+Wave Terminal 支持 macOS、Linux 和 Windows。使用原版请参阅[安装指南](https://docs.waveterm.dev/gettingstarted)或前往[原版下载页](https://www.waveterm.dev/download)。要从源码构建本分支，请参阅下方的构建说明。
 
-For upstream Wave Terminal, platform-specific installation instructions can be found [here](https://docs.waveterm.dev/gettingstarted).
+### 最低系统要求
 
-Upstream Wave Terminal binaries are available from: [www.waveterm.dev/download](https://www.waveterm.dev/download).
+| 平台 | Wave 桌面应用 | `wsh` 辅助程序 |
+| --- | --- | --- |
+| macOS | macOS 11 或更高版本（arm64、x64） | macOS 11 或更高版本（arm64、x64） |
+| Windows | Windows 10 1809 或更高版本（x64） | Windows 10 或更高版本（x64） |
+| Linux | glibc 2.28 或更高版本（arm64、x64），如 Debian 10、RHEL 8 或 Ubuntu 20.04 | x64 需要 Linux 内核 2.6.32 或更高版本，arm64 需要内核 3.1 或更高版本 |
 
-### Minimum requirements
+## 开发计划
 
-Wave Terminal runs on the following platforms:
+各版本的目标见[项目路线图](./ROADMAP.md)。要参与原版项目的讨论，可以加入 [Discord 社区](https://discord.gg/XfvZ334gwU)或在原版仓库[提交功能建议](https://github.com/wavetermdev/waveterm/issues/new/choose)。
 
-- macOS 11 or later (arm64, x64)
-- Windows 10 1809 or later (x64)
-- Linux based on glibc-2.28 or later (Debian 10, RHEL 8, Ubuntu 20.04, etc.) (arm64, x64)
+## 原版项目链接
 
-The WSH helper runs on the following platforms:
+- [官方网站](https://www.waveterm.dev)
+- [下载页面](https://www.waveterm.dev/download)
+- [使用文档](https://docs.waveterm.dev)
+- [X 官方账号](https://x.com/wavetermdev)
+- [Discord 社区](https://discord.gg/XfvZ334gwU)
 
-- macOS 11 or later (arm64, x64)
-- Windows 10 or later (x64)
-- Linux Kernel 2.6.32 or later (x64), Linux Kernel 3.1 or later (arm64)
+## 从源码构建
 
-## Roadmap
+开发环境与构建步骤见[构建指南](BUILD.md)。
 
-Wave is constantly improving! Our roadmap will be continuously updated with our goals for each release. You can find it [here](./ROADMAP.md).
+### 打包脚本
 
-Want to provide input to our future releases? Connect with us on [Discord](https://discord.gg/XfvZ334gwU) or open a [Feature Request](https://github.com/wavetermdev/waveterm/issues/new/choose)!
+未安装 [Task](https://taskfile.dev/) 时，可使用构建脚本打包。产物位于 `make/` 目录。
 
-## Links
-
-- Homepage &mdash; https://www.waveterm.dev
-- Download Page &mdash; https://www.waveterm.dev/download
-- Documentation &mdash; https://docs.waveterm.dev
-- X &mdash; https://x.com/wavetermdev
-- Discord Community &mdash; https://discord.gg/XfvZ334gwU
-
-## Building from Source
-
-See [Building Wave Terminal](BUILD.md).
-
-### Packaging scripts
-
-Standalone packaging scripts are provided for when [Task](https://taskfile.dev/) is not installed. Both produce artifacts in `make/`.
-
-- **macOS** (`build/package-mac.sh`): builds arm64 and x64 `.zip` and `.dmg` packages.
+- **macOS** 脚本支持为 arm64 和 x64 生成 `.zip` 和 `.dmg` 安装包。
 
   ```sh
   ./build/package-mac.sh
-  ./build/package-mac.sh --arm64   # extra arguments are passed to electron-builder
+  ./build/package-mac.sh --arm64   # 附加参数会传给 electron-builder
   ```
 
-- **Windows** (`build/package-win.ps1`): builds `.exe`, `.msi` and `.zip` packages for the host architecture. Requires `zig` on `PATH`.
+- **Windows** 脚本可为当前系统架构生成 `.exe`、`.msi` 和 `.zip` 安装包。运行前请确认能在命令行调用 `zig`。
 
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\build\package-win.ps1
   powershell -ExecutionPolicy Bypass -File .\build\package-win.ps1 --x64
   ```
 
-Code signing and notarization are read from environment variables. See the header comments in each script for the variable names.
+代码签名和公证使用的环境变量见各打包脚本开头的注释。
 
-## Contributing
+## 参与贡献
 
-Wave uses GitHub Issues for issue tracking.
+Wave 使用 GitHub 议题跟踪问题。提交改动前，请阅读[贡献指南](CONTRIBUTING.md)，了解[参与方式](CONTRIBUTING.md#contributing-to-wave-terminal)和[提交前的准备工作](CONTRIBUTING.md#before-you-start)。
 
-Find more information in our [Contributions Guide](CONTRIBUTING.md), which includes:
+## 许可证
 
-- [Ways to contribute](CONTRIBUTING.md#contributing-to-wave-terminal)
-- [Contribution guidelines](CONTRIBUTING.md#before-you-start)
-
-## License
-
-Wave Terminal is licensed under the Apache-2.0 License. For more information on our dependencies, see [here](./ACKNOWLEDGEMENTS.md).
+Wave Terminal 采用 Apache-2.0 许可证。第三方依赖及其许可证见[致谢清单](./ACKNOWLEDGEMENTS.md)。
