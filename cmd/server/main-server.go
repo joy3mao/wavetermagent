@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 加载桌面配置并接入 SSH 连接控制器。
+// [OUTPUT]: 启动 wavesrv 及其 RPC 服务。
+// [POS]: 为桌面文件服务注册已连接的 SSH 客户端。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package main
 
 import (
@@ -14,14 +19,13 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
-	"github.com/wavetermdev/waveterm/pkg/aiusechat"
 	"github.com/wavetermdev/waveterm/pkg/authkey"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
 	"github.com/wavetermdev/waveterm/pkg/blocklogger"
-	"github.com/wavetermdev/waveterm/pkg/filebackup"
 	"github.com/wavetermdev/waveterm/pkg/filestore"
 	"github.com/wavetermdev/waveterm/pkg/jobcontroller"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
+	"github.com/wavetermdev/waveterm/pkg/remote"
 	"github.com/wavetermdev/waveterm/pkg/remote/conncontroller"
 	"github.com/wavetermdev/waveterm/pkg/remote/fileshare/wshfs"
 	"github.com/wavetermdev/waveterm/pkg/secretstore"
@@ -46,6 +50,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/wshutil"
 	"github.com/wavetermdev/waveterm/pkg/wslconn"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
+	"golang.org/x/crypto/ssh"
 
 	"net/http"
 	_ "net/http/pprof"
@@ -60,8 +65,6 @@ const TelemetryTick = 2 * time.Minute
 const TelemetryInterval = 4 * time.Hour
 const TelemetryInitialCountsWait = 5 * time.Second
 const TelemetryCountsInterval = 1 * time.Hour
-const BackupCleanupTick = 2 * time.Minute
-const BackupCleanupInterval = 4 * time.Hour
 const InitialDiagnosticWait = 5 * time.Minute
 const DiagnosticTick = 10 * time.Minute
 
@@ -186,23 +189,6 @@ func setupTelemetryConfigHandler() {
 	})
 }
 
-func backupCleanupLoop() {
-	defer func() {
-		panichandler.PanicHandler("backupCleanupLoop", recover())
-	}()
-	var nextCleanup int64
-	for {
-		if time.Now().Unix() > nextCleanup {
-			nextCleanup = time.Now().Add(BackupCleanupInterval).Unix()
-			err := filebackup.CleanupOldBackups()
-			if err != nil {
-				log.Printf("error cleaning up old backups: %v\n", err)
-			}
-		}
-		time.Sleep(BackupCleanupTick)
-	}
-}
-
 func panicTelemetryHandler(panicName string) {
 	activity := wshrpc.ActivityUpdate{NumPanics: 1}
 	err := telemetry.UpdateActivity(context.Background(), activity)
@@ -246,13 +232,11 @@ func updateTelemetryCounts(lastCounts telemetrydata.TEventProps) telemetrydata.T
 	customWidgets := fullConfig.CountCustomWidgets()
 	customAIPresets := fullConfig.CountCustomAIPresets()
 	customSettings := wconfig.CountCustomSettings()
-	customAIModes := fullConfig.CountCustomAIModes()
 
 	props.UserSet = &telemetrydata.TEventUserProps{
 		SettingsCustomWidgets:   customWidgets,
 		SettingsCustomAIPresets: customAIPresets,
 		SettingsCustomSettings:  customSettings,
-		SettingsCustomAIModes:   customAIModes,
 	}
 
 	secretsCount, err := secretstore.CountSecrets()
@@ -392,6 +376,18 @@ func createMainWshClient() {
 	localConnWsh := wshutil.MakeWshRpc(wshrpc.RpcContext{Conn: wshrpc.LocalConnName}, remoteImpl, "conn:local")
 	go wshremote.RunSysInfoLoop(localConnWsh, wshrpc.LocalConnName)
 	wshutil.DefaultRouter.RegisterTrustedLeaf(localConnWsh, wshutil.MakeConnectionRouteId(wshrpc.LocalConnName))
+	wshfs.SSHClientForFiles = func(host string) (*ssh.Client, error) {
+		opts, err := remote.ParseOpts(host)
+		if err != nil {
+			return nil, fmt.Errorf("parse SSH file connection %q: %w", host, err)
+		}
+		if conn := conncontroller.MaybeGetConn(opts); conn != nil && conn.GetStatus() == conncontroller.Status_Connected {
+			if client := conn.GetClient(); client != nil {
+				return client, nil
+			}
+		}
+		return nil, fmt.Errorf("SSH file connection %q is not connected", host)
+	}
 	wshfs.RpcClient = localConnWsh
 	wshfs.RpcClientRouteId = wshutil.MakeConnectionRouteId(wshrpc.LocalConnName)
 }
@@ -563,14 +559,12 @@ func main() {
 	sigutil.InstallSIGUSR1Handler()
 	wconfig.MigratePresetsBackgrounds()
 	startConfigWatcher()
-	aiusechat.InitAIModeConfigWatcher()
 	maybeStartPprofServer()
 	go stdinReadWatch()
 	go telemetryLoop()
 	go diagnosticLoop()
 	setupTelemetryConfigHandler()
 	go updateTelemetryCountsLoop()
-	go backupCleanupLoop()
 	go startupActivityUpdate(firstLaunch) // must be after startConfigWatcher()
 	blocklogger.InitBlockLogger()
 	jobcontroller.InitJobController()

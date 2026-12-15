@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { WaveAIModel } from "@/app/aipanel/waveai-model";
+import { AgentModel } from "@/app/agentpanel/agent-model";
 import { FocusManager } from "@/app/store/focusManager";
 import {
     atoms,
@@ -144,22 +144,25 @@ function simpleCloseStaticTab() {
         });
 }
 
-function uxCloseBlock(blockId: string) {
-    const workspaceLayoutModel = WorkspaceLayoutModel.getInstance();
-    const isAIPanelOpen = workspaceLayoutModel.getAIPanelVisible();
-    if (isAIPanelOpen && getStaticTabBlockCount() === 1) {
-        const aiModel = WaveAIModel.getInstance();
-        const shouldSwitchToAI = !globalStore.get(aiModel.isChatEmptyAtom) || aiModel.hasNonEmptyInput();
-        if (shouldSwitchToAI) {
-            replaceBlock(blockId, { meta: { view: "launcher" } }, false);
-            setTimeout(() => WaveAIModel.getInstance().focusInput(), 50);
-            return;
-        }
+// With the agent panel open, closing the tab's last block shows the launcher in its place instead
+// of closing the tab (and with the last tab, the window): the panel stays, and the user picks what
+// to open next. A launcher that is itself the last block closes normally, so the tab can still be closed.
+function showLauncherInsteadOfClosing(blockId: string): boolean {
+    if (blockId == null || !WorkspaceLayoutModel.getInstance().getAIPanelVisible() || getStaticTabBlockCount() !== 1) {
+        return false;
     }
+    const blockData = globalStore.get(WOS.getWaveObjectAtom<Block>(WOS.makeORef("block", blockId)));
+    if (blockData?.meta?.view === "launcher") {
+        return false;
+    }
+    replaceBlock(blockId, { meta: { view: "launcher" } }, false);
+    return true;
+}
 
-    const blockAtom = WOS.getWaveObjectAtom<Block>(WOS.makeORef("block", blockId));
-    const blockData = globalStore.get(blockAtom);
-    const isAIFileDiff = blockData?.meta?.view === "aifilediff";
+function uxCloseBlock(blockId: string) {
+    if (showLauncherInsteadOfClosing(blockId)) {
+        return;
+    }
 
     // If this is the last block, closing it will close the tab — route through simpleCloseStaticTab
     // so the tab:confirmclose setting is respected.
@@ -172,10 +175,6 @@ function uxCloseBlock(blockId: string) {
     const node = layoutModel.getNodeByBlockId(blockId);
     if (node) {
         fireAndForget(() => layoutModel.closeNode(node.id));
-
-        if (isAIFileDiff && isAIPanelOpen) {
-            setTimeout(() => WaveAIModel.getInstance().focusInput(), 50);
-        }
     }
 }
 
@@ -186,20 +185,9 @@ function genericClose() {
         return;
     }
 
-    const workspaceLayoutModel = WorkspaceLayoutModel.getInstance();
-    const isAIPanelOpen = workspaceLayoutModel.getAIPanelVisible();
-    if (isAIPanelOpen && getStaticTabBlockCount() === 1) {
-        const aiModel = WaveAIModel.getInstance();
-        const shouldSwitchToAI = !globalStore.get(aiModel.isChatEmptyAtom) || aiModel.hasNonEmptyInput();
-        if (shouldSwitchToAI) {
-            const layoutModel = getLayoutModelForStaticTab();
-            const focusedNode = globalStore.get(layoutModel.focusedNode);
-            if (focusedNode) {
-                replaceBlock(focusedNode.data.blockId, { meta: { view: "launcher" } }, false);
-                setTimeout(() => WaveAIModel.getInstance().focusInput(), 50);
-                return;
-            }
-        }
+    const focusedBlockId = globalStore.get(getLayoutModelForStaticTab().focusedNode)?.data?.blockId;
+    if (showLauncherInsteadOfClosing(focusedBlockId)) {
+        return;
     }
     const blockCount = getStaticTabBlockCount();
     if (blockCount === 0) {
@@ -215,17 +203,7 @@ function genericClose() {
     }
 
     const layoutModel = getLayoutModelForStaticTab();
-    const focusedNode = globalStore.get(layoutModel.focusedNode);
-    const blockId = focusedNode?.data?.blockId;
-    const blockAtom = blockId ? WOS.getWaveObjectAtom<Block>(WOS.makeORef("block", blockId)) : null;
-    const blockData = blockAtom ? globalStore.get(blockAtom) : null;
-    const isAIFileDiff = blockData?.meta?.view === "aifilediff";
-
     fireAndForget(layoutModel.closeFocusedNode.bind(layoutModel));
-
-    if (isAIFileDiff && isAIPanelOpen) {
-        setTimeout(() => WaveAIModel.getInstance().focusInput(), 50);
-    }
 }
 
 function switchBlockByBlockNum(index: number) {
@@ -684,20 +662,20 @@ function registerGlobalKeys() {
     }
     if (isWindows()) {
         globalKeyMap.set("Alt:c{Digit0}", () => {
-            WaveAIModel.getInstance().focusInput();
+            AgentModel.getInstance().focusInput();
             return true;
         });
         globalKeyMap.set("Alt:c{Numpad0}", () => {
-            WaveAIModel.getInstance().focusInput();
+            AgentModel.getInstance().focusInput();
             return true;
         });
     } else {
         globalKeyMap.set("Ctrl:Shift:c{Digit0}", () => {
-            WaveAIModel.getInstance().focusInput();
+            AgentModel.getInstance().focusInput();
             return true;
         });
         globalKeyMap.set("Ctrl:Shift:c{Numpad0}", () => {
-            WaveAIModel.getInstance().focusInput();
+            AgentModel.getInstance().focusInput();
             return true;
         });
     }

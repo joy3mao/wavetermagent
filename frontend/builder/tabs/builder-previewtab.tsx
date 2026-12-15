@@ -1,7 +1,7 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { WaveAIModel } from "@/app/aipanel/waveai-model";
+import { AgentModel } from "@/app/agentpanel/agent-model";
 import { BuilderAppPanelModel } from "@/builder/store/builder-apppanel-model";
 import { BuilderBuildPanelModel } from "@/builder/store/builder-buildpanel-model";
 import { atoms } from "@/store/global";
@@ -32,11 +32,11 @@ EmptyStateView.displayName = "EmptyStateView";
 
 const ErrorStateView = memo(({ errorMsg }: { errorMsg: string }) => {
     const displayMsg = errorMsg && errorMsg.trim() ? errorMsg : "Unknown Error";
-    const waveAIModel = WaveAIModel.getInstance();
+    const waveAIModel = AgentModel.getInstance();
     const buildPanelModel = BuilderBuildPanelModel.getInstance();
     const appPanelModel = BuilderAppPanelModel.getInstance();
     const outputLines = useAtomValue(buildPanelModel.outputLines);
-    const isStreaming = useAtomValue(waveAIModel.isAIStreaming);
+    const isStreaming = useAtomValue(waveAIModel.isStreamingAtom);
 
     const isSecretError = displayMsg.includes("ERR-SECRET");
 
@@ -55,7 +55,7 @@ const ErrorStateView = memo(({ errorMsg }: { errorMsg: string }) => {
     const handleAskAIToFix = async () => {
         const context = getBuildContext();
         waveAIModel.appendText("Please help me fix this build error:\n\n" + context, true);
-        await waveAIModel.handleSubmit();
+        await waveAIModel.sendPrompt();
     };
 
     const handleGoToSecrets = () => {

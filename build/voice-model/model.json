@@ -1,0 +1,16 @@
+{
+    "id": "sensevoice-small-int8",
+    "source": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/6a65851692da9706cbddfac66ea9b96ebb1dee21",
+    "files": [
+        {
+            "name": "model.int8.onnx",
+            "bytes": 239233841,
+            "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
+        },
+        {
+            "name": "tokens.txt",
+            "bytes": 315894,
+            "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+        }
+    ]
+}

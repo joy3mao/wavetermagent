@@ -1,6 +1,12 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 读取 Electron 标签页与 Web 区块会话。
+// [OUTPUT]: 创建与缓存工作区标签页视图。
+// [POS]: 分派网页开窗，并为延迟导航保留窗口句柄。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+import { getWaveWebSession } from "./webproxy";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { adaptFromElectronKeyEvent, checkKeyPressed } from "@/util/keyutil";
 import { CHORD_TIMEOUT } from "@/util/sharedconst";
@@ -318,6 +324,15 @@ export async function getOrCreateWebViewForTab(waveWindowId: string, tabId: stri
         wc.setWindowOpenHandler((details) => {
             if (wc == null || wc.isDestroyed() || tabView.webContents == null || tabView.webContents.isDestroyed()) {
                 return { action: "deny" };
+            }
+            if (wc.session === getWaveWebSession() && /^https?:/.test(wc.getURL()) &&
+                (details.url === "about:blank" || (details.postBody && /^https?:/.test(details.url)))) {
+                return {
+                    action: "allow",
+                    overrideBrowserWindowOptions: {
+                        webPreferences: { session: wc.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, preload: "" },
+                    },
+                };
             }
             tabView.webContents.send("webview-new-window", wc.id, details);
             return { action: "deny" };

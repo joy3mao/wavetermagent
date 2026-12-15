@@ -1,5 +1,10 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+//
+// [INPUT]: 读取工作区配置与持久化对象。
+// [OUTPUT]: 提供工作区与标签页生命周期操作。
+// [POS]: 创建首个标签页时直接应用初始布局。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 package wcore
 
@@ -12,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/wavetermdev/waveterm/pkg/acp"
 	"github.com/wavetermdev/waveterm/pkg/eventbus"
 	"github.com/wavetermdev/waveterm/pkg/telemetry"
 	"github.com/wavetermdev/waveterm/pkg/telemetry/telemetrydata"
@@ -248,12 +254,15 @@ func CreateTab(ctx context.Context, workspaceId string, tabName string, activate
 		}
 	}
 
-	// No need to apply an initial layout for the initial launch, since the starter layout will get applied after onboarding modal dismissal
-	if !isInitialLaunch {
+	if isInitialLaunch {
+		err = ApplyPortableLayout(ctx, tab.OID, GetStarterLayout(), false)
+	} else {
 		err = ApplyPortableLayout(ctx, tab.OID, GetNewTabLayout(), true)
-		if err != nil {
-			return tab.OID, fmt.Errorf("error applying new tab layout: %w", err)
-		}
+	}
+	if err != nil {
+		return tab.OID, fmt.Errorf("error applying tab layout: %w", err)
+	}
+	if !isInitialLaunch {
 		tabBg := getTabBackground()
 		if tabBg != "" {
 			tabORef := waveobj.ORefFromWaveObj(tab)
@@ -330,7 +339,10 @@ func DeleteTab(ctx context.Context, workspaceId string, tabId string, recursive 
 	ws.ActiveTabId = newActiveTabId
 
 	wstore.DBUpdate(ctx, ws)
-	wstore.DBDelete(ctx, waveobj.OType_Tab, tabId)
+	if err := wstore.DBDelete(ctx, waveobj.OType_Tab, tabId); err != nil {
+		return "", err
+	}
+	acp.GetManager().CloseTab(tabId)
 	if tab != nil {
 		wstore.DBDelete(ctx, waveobj.OType_LayoutState, tab.LayoutState)
 	}

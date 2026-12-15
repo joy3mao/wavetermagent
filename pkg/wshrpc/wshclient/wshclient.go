@@ -6,7 +6,7 @@
 package wshclient
 
 import (
-	"github.com/wavetermdev/waveterm/pkg/aiusechat/uctypes"
+	"github.com/wavetermdev/waveterm/pkg/acp"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/telemetry/telemetrydata"
 	"github.com/wavetermdev/waveterm/pkg/vdom"
@@ -17,15 +17,57 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/wshutil"
 )
 
-// command "activity", wshserver.ActivityCommand
-func ActivityCommand(w *wshutil.WshRpc, data wshrpc.ActivityUpdate, opts *wshrpc.RpcOpts) error {
-	_, err := sendRpcRequestCallHelper[any](w, "activity", data, opts)
+// command "acpagentstatus", wshserver.AcpAgentStatusCommand
+func AcpAgentStatusCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (map[string]wshrpc.AcpAgentStatus, error) {
+	resp, err := sendRpcRequestCallHelper[map[string]wshrpc.AcpAgentStatus](w, "acpagentstatus", nil, opts)
+	return resp, err
+}
+
+// command "acpcall", wshserver.AcpCallCommand
+func AcpCallCommand(w *wshutil.WshRpc, data wshrpc.CommandAcpCallData, opts *wshrpc.RpcOpts) (interface {}, error) {
+	resp, err := sendRpcRequestCallHelper[interface {}](w, "acpcall", data, opts)
+	return resp, err
+}
+
+// command "acpcancel", wshserver.AcpCancelCommand
+func AcpCancelCommand(w *wshutil.WshRpc, data wshrpc.CommandAcpSessionData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "acpcancel", data, opts)
 	return err
 }
 
-// command "aisendmessage", wshserver.AiSendMessageCommand
-func AiSendMessageCommand(w *wshutil.WshRpc, data wshrpc.AiMessageData, opts *wshrpc.RpcOpts) error {
-	_, err := sendRpcRequestCallHelper[any](w, "aisendmessage", data, opts)
+// command "acpconnect", wshserver.AcpConnectCommand
+func AcpConnectCommand(w *wshutil.WshRpc, data wshrpc.CommandAcpConnectData, opts *wshrpc.RpcOpts) (*wshrpc.CommandAcpConnectRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandAcpConnectRtnData](w, "acpconnect", data, opts)
+	return resp, err
+}
+
+// command "acpdisconnect", wshserver.AcpDisconnectCommand
+func AcpDisconnectCommand(w *wshutil.WshRpc, data string, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "acpdisconnect", data, opts)
+	return err
+}
+
+// command "acpprompt", wshserver.AcpPromptCommand
+func AcpPromptCommand(w *wshutil.WshRpc, data wshrpc.CommandAcpPromptData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "acpprompt", data, opts)
+	return err
+}
+
+// command "acprespond", wshserver.AcpRespondCommand
+func AcpRespondCommand(w *wshutil.WshRpc, data wshrpc.CommandAcpRespondData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "acprespond", data, opts)
+	return err
+}
+
+// command "acpterminaloutput", wshserver.AcpTerminalOutputCommand
+func AcpTerminalOutputCommand(w *wshutil.WshRpc, data wshrpc.CommandAcpTerminalData, opts *wshrpc.RpcOpts) (*acp.TerminalOutputResponse, error) {
+	resp, err := sendRpcRequestCallHelper[*acp.TerminalOutputResponse](w, "acpterminaloutput", data, opts)
+	return resp, err
+}
+
+// command "activity", wshserver.ActivityCommand
+func ActivityCommand(w *wshutil.WshRpc, data wshrpc.ActivityUpdate, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "activity", data, opts)
 	return err
 }
 
@@ -364,12 +406,6 @@ func FileReadCommand(w *wshutil.WshRpc, data wshrpc.FileData, opts *wshrpc.RpcOp
 	return resp, err
 }
 
-// command "filerestorebackup", wshserver.FileRestoreBackupCommand
-func FileRestoreBackupCommand(w *wshutil.WshRpc, data wshrpc.CommandFileRestoreBackupData, opts *wshrpc.RpcOpts) error {
-	_, err := sendRpcRequestCallHelper[any](w, "filerestorebackup", data, opts)
-	return err
-}
-
 // command "filestream", wshserver.FileStreamCommand
 func FileStreamCommand(w *wshutil.WshRpc, data wshrpc.CommandFileStreamData, opts *wshrpc.RpcOpts) (*wshrpc.FileInfo, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.FileInfo](w, "filestream", data, opts)
@@ -487,24 +523,6 @@ func GetUpdateChannelCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (string, e
 // command "getvar", wshserver.GetVarCommand
 func GetVarCommand(w *wshutil.WshRpc, data wshrpc.CommandVarData, opts *wshrpc.RpcOpts) (*wshrpc.CommandVarResponseData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandVarResponseData](w, "getvar", data, opts)
-	return resp, err
-}
-
-// command "getwaveaichat", wshserver.GetWaveAIChatCommand
-func GetWaveAIChatCommand(w *wshutil.WshRpc, data wshrpc.CommandGetWaveAIChatData, opts *wshrpc.RpcOpts) (*uctypes.UIChat, error) {
-	resp, err := sendRpcRequestCallHelper[*uctypes.UIChat](w, "getwaveaichat", data, opts)
-	return resp, err
-}
-
-// command "getwaveaimodeconfig", wshserver.GetWaveAIModeConfigCommand
-func GetWaveAIModeConfigCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (wconfig.AIModeConfigUpdate, error) {
-	resp, err := sendRpcRequestCallHelper[wconfig.AIModeConfigUpdate](w, "getwaveaimodeconfig", nil, opts)
-	return resp, err
-}
-
-// command "getwaveairatelimit", wshserver.GetWaveAIRateLimitCommand
-func GetWaveAIRateLimitCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*uctypes.RateLimitInfo, error) {
-	resp, err := sendRpcRequestCallHelper[*uctypes.RateLimitInfo](w, "getwaveairatelimit", nil, opts)
 	return resp, err
 }
 
@@ -974,30 +992,6 @@ func VDomUrlRequestCommand(w *wshutil.WshRpc, data wshrpc.VDomUrlRequestData, op
 func WaitForRouteCommand(w *wshutil.WshRpc, data wshrpc.CommandWaitForRouteData, opts *wshrpc.RpcOpts) (bool, error) {
 	resp, err := sendRpcRequestCallHelper[bool](w, "waitforroute", data, opts)
 	return resp, err
-}
-
-// command "waveaiaddcontext", wshserver.WaveAIAddContextCommand
-func WaveAIAddContextCommand(w *wshutil.WshRpc, data wshrpc.CommandWaveAIAddContextData, opts *wshrpc.RpcOpts) error {
-	_, err := sendRpcRequestCallHelper[any](w, "waveaiaddcontext", data, opts)
-	return err
-}
-
-// command "waveaienabletelemetry", wshserver.WaveAIEnableTelemetryCommand
-func WaveAIEnableTelemetryCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) error {
-	_, err := sendRpcRequestCallHelper[any](w, "waveaienabletelemetry", nil, opts)
-	return err
-}
-
-// command "waveaigettooldiff", wshserver.WaveAIGetToolDiffCommand
-func WaveAIGetToolDiffCommand(w *wshutil.WshRpc, data wshrpc.CommandWaveAIGetToolDiffData, opts *wshrpc.RpcOpts) (*wshrpc.CommandWaveAIGetToolDiffRtnData, error) {
-	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandWaveAIGetToolDiffRtnData](w, "waveaigettooldiff", data, opts)
-	return resp, err
-}
-
-// command "waveaitoolapprove", wshserver.WaveAIToolApproveCommand
-func WaveAIToolApproveCommand(w *wshutil.WshRpc, data wshrpc.CommandWaveAIToolApproveData, opts *wshrpc.RpcOpts) error {
-	_, err := sendRpcRequestCallHelper[any](w, "waveaitoolapprove", data, opts)
-	return err
 }
 
 // command "wavefilereadstream", wshserver.WaveFileReadStreamCommand

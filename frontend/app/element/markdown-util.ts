@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 读取 Markdown 图片地址和预览文件所在目录。
+// [OUTPUT]: 解析内容块，并生成当前连接上的媒体流地址。
+// [POS]: 为共享 Markdown 渲染器提供内容和路径转换。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { getWebServerEndpoint } from "@/util/endpoints";
@@ -160,12 +165,21 @@ export const resolveRemoteFile = async (filepath: string, resolveOpts: MarkdownR
     }
     try {
         const baseDirUri = formatRemoteUri(resolveOpts.baseDir, resolveOpts.connName);
-        const fileInfo = await RpcApi.FileJoinCommand(TabRpcClient, [baseDirUri, filepath]);
+        // Markdown 会把中文、空格等编码为 URL。文件接口需要原始文件名。
+        const pathPart = filepath.split(/[?#]/, 1)[0];
+        const decodedPath = pathPart.replace(/(?:%[0-9a-f]{2})+/gi, (encoded) => {
+            try {
+                return decodeURIComponent(encoded);
+            } catch {
+                return encoded;
+            }
+        });
+        const fileInfo = await RpcApi.FileJoinCommand(TabRpcClient, [baseDirUri, decodedPath]);
         const remoteUri = formatRemoteUri(fileInfo.path, resolveOpts.connName);
-        // console.log("markdown resolve", resolveOpts, filepath, "=>", baseDirUri, remoteUri);
+        const fragment = filepath.indexOf("#");
         const usp = new URLSearchParams();
         usp.set("path", remoteUri);
-        return getWebServerEndpoint() + "/wave/stream-file?" + usp.toString();
+        return getWebServerEndpoint() + "/wave/stream-file?" + usp.toString() + (fragment < 0 ? "" : filepath.slice(fragment));
     } catch (err) {
         console.warn("Failed to resolve remote file:", filepath, err);
         return null;

@@ -1,5 +1,10 @@
 @.kilocode/rules/rules.md
 
+The [Agent Panel map](frontend/app/agentpanel/CLAUDE.md) describes draft input. The [Electron voice map](emain/AGENTS.md) describes the model cache and transcription process.
+The [build map](build/AGENTS.md) describes the resources shipped with desktop builds.
+The [desktop server map](cmd/server/AGENTS.md) records SSH client initialization for [file operations](pkg/remote/fileshare/wshfs/AGENTS.md).
+The [Files view](frontend/app/view/preview/AGENTS.md) uses the [HTTP file stream](pkg/web/AGENTS.md) and [path suggestions](pkg/suggestion/AGENTS.md).
+
 ---
 
 ## Skill Guides

@@ -21,7 +21,7 @@ const WaveSchemaConnectionsFileName = "schema/connections.json"
 const WaveSchemaAiPresetsFileName = "schema/aipresets.json"
 const WaveSchemaWidgetsFileName = "schema/widgets.json"
 const WaveSchemaBackgroundsFileName = "schema/backgrounds.json"
-const WaveSchemaWaveAIFileName = "schema/waveai.json"
+const WaveSchemaAgentsFileName = "schema/agents.json"
 
 // ViewNameType is a string type whose JSON Schema offers enum suggestions for the most
 // common widget view names while still accepting any arbitrary string value.
@@ -210,9 +210,9 @@ func main() {
 		log.Fatalf("backgrounds schema error: %v", err)
 	}
 
-	waveAITemplate := make(map[string]wconfig.AIModeConfigType)
-	err = generateSchema(&waveAITemplate, WaveSchemaWaveAIFileName, false)
+	agentsTemplate := make(map[string]wconfig.AcpAgentConfigType)
+	err = generateSchema(&agentsTemplate, WaveSchemaAgentsFileName, false)
 	if err != nil {
-		log.Fatalf("waveai schema error: %v", err)
+		log.Fatalf("agents schema error: %v", err)
 	}
 }

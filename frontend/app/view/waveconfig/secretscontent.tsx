@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 读取 Secrets 的列表、载入状态和表单。
+// [OUTPUT]: 显示 Secrets 页面与重试入口。
+// [POS]: 列表读取失败时显示错误和重试入口。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { SecretNameRegex, type WaveConfigViewModel } from "@/app/view/waveconfig/waveconfig-model";
 import { cn } from "@/util/util";
 import { useAtomValue, useSetAtom } from "jotai";
@@ -334,6 +339,21 @@ export const SecretsContent = memo(({ model }: SecretsContentProps) => {
                 <div className="p-4">
                     <ErrorDisplay message={storageBackendError} variant="warning" />
                 </div>
+            </div>
+        );
+    }
+
+    if (errorMessage?.startsWith("Failed to load secrets: ")) {
+        return (
+            <div className="flex flex-col items-start gap-3 p-4">
+                <ErrorDisplay message={errorMessage} />
+                <button
+                    type="button"
+                    className="cursor-pointer rounded bg-zinc-700 px-3 py-2 hover:bg-zinc-600"
+                    onClick={() => void model.refreshSecrets()}
+                >
+                    Retry
+                </button>
             </div>
         );
     }

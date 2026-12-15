@@ -1,5 +1,10 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+//
+// [INPUT]: 调用 wcore、wstore 和连接控制器。
+// [OUTPUT]: 向前端提供客户端数据及偏好接口。
+// [POS]: 记录条款同意时间，供遥测读取。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 package clientservice
 
@@ -62,7 +67,6 @@ func (cs *ClientService) AgreeTos(ctx context.Context) (waveobj.UpdatesRtnType, 
 	if err != nil {
 		return nil, fmt.Errorf("error updating client data: %w", err)
 	}
-	wcore.BootstrapStarterLayout(ctx)
 	return waveobj.ContextGetUpdatesRtn(ctx), nil
 }
 

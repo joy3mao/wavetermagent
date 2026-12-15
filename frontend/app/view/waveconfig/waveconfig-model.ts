@@ -1,11 +1,18 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 读取配置和设置 RPC。
+// [OUTPUT]: 提供配置导航与保存操作。
+// [POS]: 将 CDP 开关与端口放在 Browser 页面。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { BlockNodeModel } from "@/app/block/blocktypes";
 import { globalStore } from "@/app/store/jotaiStore";
 import type { TabModel } from "@/app/store/tab-model";
 import { makeORef } from "@/app/store/wos";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import { AgentsVisualContent } from "@/app/view/waveconfig/agentsvisual";
+import { BrowserSettingsContent } from "@/app/view/waveconfig/browsersettingscontent";
 import { SecretsContent } from "@/app/view/waveconfig/secretscontent";
 import { WaveConfigView } from "@/app/view/waveconfig/waveconfig";
 import type { WaveConfigEnv } from "@/app/view/waveconfig/waveconfigenv";
@@ -42,7 +49,7 @@ function validateAiJson(parsed: any): ValidationResult {
     return { success: true };
 }
 
-function validateWaveAiJson(parsed: any): ValidationResult {
+function validateAgentsJson(parsed: any): ValidationResult {
     const keys = Object.keys(parsed);
     const keyPattern = /^[a-zA-Z0-9_@.-]+$/;
     for (const key of keys) {
@@ -50,6 +57,10 @@ function validateWaveAiJson(parsed: any): ValidationResult {
             return {
                 error: `Invalid key "${key}": keys must only contain letters, numbers, underscores, @, dots, and hyphens`,
             };
+        }
+        const needsCmd = parsed[key]?.type !== "claude";
+        if (needsCmd && (typeof parsed[key]?.cmd !== "string" || parsed[key].cmd.trim() === "")) {
+            return { error: `Agent "${key}" needs an executable path ("cmd")` };
         }
     }
     return { success: true };
@@ -80,14 +91,13 @@ function makeConfigFiles(isWindows: boolean): ConfigFile[] {
             hasJsonView: true,
         },
         {
-            name: "Wave AI Modes",
-            path: "waveai.json",
+            name: "Agents",
+            path: "agents.json",
             language: "json",
-            description: "Local models and BYOK",
-            docsUrl: "https://docs.waveterm.dev/waveai-modes",
-            validator: validateWaveAiJson,
+            description: "ACP agents for the agent panel",
+            validator: validateAgentsJson,
             hasJsonView: true,
-            // visualComponent: WaveAIVisualContent,
+            visualComponent: AgentsVisualContent,
         },
         {
             name: "Tab Backgrounds",
@@ -95,6 +105,14 @@ function makeConfigFiles(isWindows: boolean): ConfigFile[] {
             language: "json",
             docsUrl: "https://docs.waveterm.dev/tab-backgrounds",
             hasJsonView: true,
+        },
+        {
+            name: "Browser",
+            path: "browser",
+            description: "CDP debugging and proxy",
+            docsUrl: "https://docs.waveterm.dev/config",
+            hasJsonView: false,
+            visualComponent: BrowserSettingsContent,
         },
         {
             name: "Secrets",
@@ -245,6 +263,16 @@ export class WaveConfigViewModel implements ViewModel {
         }
     }
 
+    async saveBaseConfigValue(key: string, value: unknown) {
+        try {
+            await this.env.rpc.SetConfigCommand(TabRpcClient, { [key]: value } as SettingsType);
+            return true;
+        } catch (err) {
+            globalStore.set(this.errorMessageAtom, `Failed to save ${key}: ${err.message || String(err)}`);
+            return false;
+        }
+    }
+
     getConfigFiles(): ConfigFile[] {
         return makeConfigFiles(this.env.isWindows());
     }
@@ -287,15 +315,17 @@ export class WaveConfigViewModel implements ViewModel {
         globalStore.set(this.errorMessageAtom, null);
         globalStore.set(this.hasEditedAtom, false);
 
-        if (file.isSecrets) {
+        if (!file.hasJsonView) {
             globalStore.set(this.selectedFileAtom, file);
             this.env.rpc.SetMetaCommand(TabRpcClient, {
                 oref: makeORef("block", this.blockId),
                 meta: { file: file.path },
             });
             globalStore.set(this.isLoadingAtom, false);
-            this.checkStorageBackend();
-            this.refreshSecrets();
+            if (file.isSecrets) {
+                this.checkStorageBackend();
+                this.refreshSecrets();
+            }
             return;
         }
 

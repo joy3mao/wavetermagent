@@ -9,7 +9,7 @@
   <br/>
 </p>
 
-# Wave Terminal
+# Wave Terminal Agent
 
 <div align="center">
 
@@ -19,7 +19,7 @@
 
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fwavetermdev%2Fwaveterm.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fwavetermdev%2Fwaveterm?ref=badge_shield)
 
-Wave is an open-source, AI-integrated terminal for macOS, Linux, and Windows. It works with any AI model. Bring your own API keys for OpenAI, Claude, or Gemini, or run local models via Ollama and LM Studio. No accounts required.
+这是基于 Wave Terminal 的 Agent 工作区 fork。打开 **Wave Config → Agents** 配置代理，然后在 Agent 面板选择 Codex、Claude Code 或 ACP 代理。可用模型、权限和会话操作取决于所选代理。
 
 Wave also supports durable SSH sessions that survive network interruptions and restarts, with automatic reconnection. Edit remote files with a built-in graphical editor and preview files inline without leaving the terminal.
 
@@ -27,13 +27,12 @@ Wave also supports durable SSH sessions that survive network interruptions and r
 
 ## Key Features
 
-- Wave AI - Context-aware terminal assistant that reads your terminal output, analyzes widgets, and performs file operations
+- Agent panel with session history, workspace selection, tool calls, and interactive approval requests
 - Durable SSH Sessions - Remote terminal sessions survive connection interruptions, network changes, and Wave restarts with automatic reconnection
 - Flexible drag & drop interface to organize terminal blocks, editors, web browsers, and AI assistants
 - Built-in editor for editing remote files with syntax highlighting and modern editor features
 - Rich file preview system for remote files (markdown, images, video, PDFs, CSVs, directories)
 - Quick full-screen toggle for any block - expand terminals, editors, and previews for better visibility, then instantly return to multi-block view
-- AI chat widget with support for multiple models (OpenAI, Claude, Azure, Perplexity, Ollama)
 - Command Blocks for isolating and monitoring individual commands
 - One-click remote connections with full terminal and file system access
 - Secure secret storage using native system backends - store API keys and credentials locally, access them across SSH sessions
@@ -41,27 +40,56 @@ Wave also supports durable SSH sessions that survive network interruptions and r
 - Powerful `wsh` command system for managing your workspace from the CLI and sharing data between terminal sessions
 - Connected file management with `wsh file` - seamlessly copy and sync files between local and remote SSH hosts
 
-## Wave AI
+## 文件与语音输入
 
-Wave AI is your context-aware terminal assistant with access to your workspace:
+- **Files** 通过 SFTP 浏览 SSH 连接上的文件。Markdown 预览以文档所在目录解析图片，例如 `![](图片/image005.png)`。
+- **Agent 语音输入** 使用本地 SenseVoiceSmall INT8 模型。打包脚本会下载并校验缺失的模型，再将模型放入应用。首次从源码打包需要网络访问模型下载地址。见 [模型清单](build/voice-model/model.json)。
 
-- **Terminal Context**: Reads terminal output and scrollback for debugging and analysis
-- **File Operations**: Read, write, and edit files with automatic backups and user approval
-- **CLI Integration**: Use `wsh ai` to pipe output or attach files directly from the command line
-- **BYOK Support**: Bring your own API keys for OpenAI, Claude, Gemini, Azure, and other providers
-- **Local Models**: Run local models with Ollama, LM Studio, and other OpenAI-compatible providers
-- **Free Beta**: Included AI credits while we refine the experience
-- **Coming Soon**: Command execution (with approval)
+## 内置浏览器
 
-Learn more in our [Wave AI documentation](https://docs.waveterm.dev/waveai) and [Wave AI Modes documentation](https://docs.waveterm.dev/waveai-modes).
+在 **Wave Config → Browser** 配置 Web 区块共用的代理、CDP 端口及请求头和响应头。设置保存后生效。每组请求头和响应头可以增删多行，点击 **Save** 后用于后续请求。
+
+### 浏览器代理
+
+网页块的代理设置，类似 ZeroOmega 的情景模式。支持以下四种模式：
+
+| `web:proxymode` | 说明 |
+| --- | --- |
+| `system`（默认） | 跟随系统代理 |
+| `direct` | 直连，不使用代理 |
+| `fixed` | 使用固定代理服务器，由 `web:proxyserver` 指定 |
+| `pac` | 使用 PAC 脚本，由 `web:proxypacurl` 指定，可按站点自动切换 |
+
+| 配置项 | 类型 | 说明 |
+| --- | --- | --- |
+| `web:proxyserver` | string | `fixed` 模式下的代理地址，例如 `http://127.0.0.1:7890` 或 `socks5://127.0.0.1:1080` |
+| `web:proxybypass` | string | `fixed` 模式下不走代理的主机，逗号分隔，例如 `*.example.com,10.0.0.0/8`。localhost 始终不走代理 |
+| `web:proxypacurl` | string | `pac` 模式下的 PAC 脚本，可以是 http(s) 地址、`file://` 地址，或本地绝对路径（如 `/path/to/proxy.pac`、`~/proxy.pac`） |
+
+```json
+{
+  "web:proxymode": "fixed",
+  "web:proxyserver": "http://127.0.0.1:7890",
+  "web:proxybypass": "*.corp.example.com,10.0.0.0/8"
+}
+```
+
+> 所有 Web 区块共用代理。若页面提示代理连接失败，请检查代理地址及服务状态。
+
+### 设置界面
+
+在 Wave Config 中选择 **Browser** 条目，即可通过表单修改代理设置：
+
+- 下拉框修改后立即保存。
+- 文本框在失去焦点或按回车后保存。
 
 ## Installation
 
 Wave Terminal works on macOS, Linux, and Windows.
 
-Platform-specific installation instructions can be found [here](https://docs.waveterm.dev/gettingstarted).
+For upstream Wave Terminal, platform-specific installation instructions can be found [here](https://docs.waveterm.dev/gettingstarted).
 
-You can also install Wave Terminal directly from: [www.waveterm.dev/download](https://www.waveterm.dev/download).
+Upstream Wave Terminal binaries are available from: [www.waveterm.dev/download](https://www.waveterm.dev/download).
 
 ### Minimum requirements
 
@@ -94,6 +122,26 @@ Want to provide input to our future releases? Connect with us on [Discord](https
 ## Building from Source
 
 See [Building Wave Terminal](BUILD.md).
+
+### Packaging scripts
+
+Standalone packaging scripts are provided for when [Task](https://taskfile.dev/) is not installed. Both produce artifacts in `make/`.
+
+- **macOS** (`build/package-mac.sh`): builds arm64 and x64 `.zip` and `.dmg` packages.
+
+  ```sh
+  ./build/package-mac.sh
+  ./build/package-mac.sh --arm64   # extra arguments are passed to electron-builder
+  ```
+
+- **Windows** (`build/package-win.ps1`): builds `.exe`, `.msi` and `.zip` packages for the host architecture. Requires `zig` on `PATH`.
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\build\package-win.ps1
+  powershell -ExecutionPolicy Bypass -File .\build\package-win.ps1 --x64
+  ```
+
+Code signing and notarization are read from environment variables. See the header comments in each script for the variable names.
 
 ## Contributing
 

@@ -4,6 +4,10 @@ const fs = require("fs");
 const path = require("path");
 
 const windowsShouldSign = !!process.env.SM_CODE_SIGNING_CERT_SHA1_HASH;
+const voiceModelDirectory = "build/voice-model";
+const voiceModel = require("./build/voice-model/model.json");
+const prepareVoiceAssets = require("./build/voice-model/prepare.cjs");
+let voiceAssetsReady;
 
 /**
  * @type {import('electron-builder').Configuration}
@@ -33,6 +37,27 @@ const config = {
     ],
     extraResources: [
         {
+            from: "node_modules/opencc-js",
+            to: "voice/licenses/opencc-js",
+            filter: ["LICENSE", "LICENSES/**/*", "THIRD_PARTY_LICENSES.md"],
+        },
+        {
+            from: voiceModelDirectory,
+            to: "voice/models",
+            filter: [...voiceModel.files.map((file) => file.name), "LICENSE*", "THIRD_PARTY*"],
+        },
+        {
+            from: "node_modules",
+            to: "voice/node_modules",
+            filter: [
+                "sherpa-onnx-node/*.js",
+                "sherpa-onnx-node/package.json",
+                "sherpa-onnx-darwin-${arch}/**/*",
+                "sherpa-onnx-linux-${arch}/**/*",
+                "sherpa-onnx-win-${arch}/**/*",
+            ],
+        },
+        {
             from: "dist/tsunamiscaffold",
             to: "tsunamiscaffold",
         },
@@ -45,16 +70,7 @@ const config = {
         "dist/schema/**/*", // schema files for Monaco editor
     ],
     mac: {
-        target: [
-            {
-                target: "zip",
-                arch: ["arm64", "x64"],
-            },
-            {
-                target: "dmg",
-                arch: ["arm64", "x64"],
-            },
-        ],
+        target: ["zip", "dmg"],
         category: "public.app-category.developer-tools",
         minimumSystemVersion: "10.15.0",
         mergeASARs: true,
@@ -121,6 +137,7 @@ const config = {
         provider: "generic",
         url: "https://dl.waveterm.dev/releases-w2",
     },
+    beforePack: () => (voiceAssetsReady ??= prepareVoiceAssets()),
     afterPack: (context) => {
         // This is a workaround to restore file permissions to the wavesrv binaries on macOS after packaging the universal binary.
         if (context.electronPlatformName === "darwin" && context.arch === Arch.universal) {

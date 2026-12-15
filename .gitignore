@@ -9,6 +9,8 @@ bindings/
 *.log
 *.tsbuildinfo
 bin/
+/build/voice-model/model.int8.onnx
+/build/voice-model/download-*/
 *.dmg
 *.exe
 .DS_Store
@@ -44,3 +46,9 @@ docsite/
 .superpowers
 docs/superpowers
 .claude
+
+# Local probes, browser snapshots, and test output
+/tmp/
+/.probe/
+/.playwright-cli/
+/coverage/

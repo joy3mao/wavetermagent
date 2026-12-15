@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 读取 Wave 配置和内置默认值。
+// [OUTPUT]: 提供设置类型、合并及持久化。
+// [POS]: 声明 Browser 网络设置与 HTTP 头。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package wconfig
 
 import (
@@ -87,31 +92,30 @@ type SettingsType struct {
 	AiFontSize      float64 `json:"ai:fontsize,omitempty"`
 	AiFixedFontSize float64 `json:"ai:fixedfontsize,omitempty"`
 
-	WaveAiShowCloudModes bool   `json:"waveai:showcloudmodes,omitempty"`
-	WaveAiDefaultMode    string `json:"waveai:defaultmode,omitempty"`
+	AcpDefaultAgent string `json:"acp:defaultagent,omitempty"`
 
-	TermClear               bool     `json:"term:*,omitempty"`
-	TermFontSize            float64  `json:"term:fontsize,omitempty"`
-	TermFontFamily          string   `json:"term:fontfamily,omitempty"`
-	TermTheme               string   `json:"term:theme,omitempty"`
-	TermDisableWebGl        bool     `json:"term:disablewebgl,omitempty"`
-	TermLocalShellPath      string   `json:"term:localshellpath,omitempty"`
-	TermLocalShellOpts      []string `json:"term:localshellopts,omitempty"`
-	TermGitBashPath         string   `json:"term:gitbashpath,omitempty"`
-	TermScrollback          *int64   `json:"term:scrollback,omitempty"`
-	TermCopyOnSelect        *bool    `json:"term:copyonselect,omitempty"`
-	TermTransparency        *float64 `json:"term:transparency,omitempty"`
-	TermAllowBracketedPaste *bool    `json:"term:allowbracketedpaste,omitempty"`
-	TermShiftEnterNewline   *bool    `json:"term:shiftenternewline,omitempty"`
-	TermMacOptionIsMeta     *bool    `json:"term:macoptionismeta,omitempty"`
-	TermCursor              string   `json:"term:cursor,omitempty"`
-	TermCursorBlink         *bool    `json:"term:cursorblink,omitempty"`
-	TermBellSound           *bool    `json:"term:bellsound,omitempty"`
-	TermBellIndicator       *bool    `json:"term:bellindicator,omitempty"`
-	TermOsc52               string   `json:"term:osc52,omitempty" jsonschema:"enum=focus,enum=always"`
-	TermDurable                    *bool    `json:"term:durable,omitempty"`
-	TermShowSplitButtons           bool     `json:"term:showsplitbuttons,omitempty"`
-	TermTrimTrailingWhitespace     *bool    `json:"term:trimtrailingwhitespace,omitempty"`
+	TermClear                  bool     `json:"term:*,omitempty"`
+	TermFontSize               float64  `json:"term:fontsize,omitempty"`
+	TermFontFamily             string   `json:"term:fontfamily,omitempty"`
+	TermTheme                  string   `json:"term:theme,omitempty"`
+	TermDisableWebGl           bool     `json:"term:disablewebgl,omitempty"`
+	TermLocalShellPath         string   `json:"term:localshellpath,omitempty"`
+	TermLocalShellOpts         []string `json:"term:localshellopts,omitempty"`
+	TermGitBashPath            string   `json:"term:gitbashpath,omitempty"`
+	TermScrollback             *int64   `json:"term:scrollback,omitempty"`
+	TermCopyOnSelect           *bool    `json:"term:copyonselect,omitempty"`
+	TermTransparency           *float64 `json:"term:transparency,omitempty"`
+	TermAllowBracketedPaste    *bool    `json:"term:allowbracketedpaste,omitempty"`
+	TermShiftEnterNewline      *bool    `json:"term:shiftenternewline,omitempty"`
+	TermMacOptionIsMeta        *bool    `json:"term:macoptionismeta,omitempty"`
+	TermCursor                 string   `json:"term:cursor,omitempty"`
+	TermCursorBlink            *bool    `json:"term:cursorblink,omitempty"`
+	TermBellSound              *bool    `json:"term:bellsound,omitempty"`
+	TermBellIndicator          *bool    `json:"term:bellindicator,omitempty"`
+	TermOsc52                  string   `json:"term:osc52,omitempty" jsonschema:"enum=focus,enum=always"`
+	TermDurable                *bool    `json:"term:durable,omitempty"`
+	TermShowSplitButtons       bool     `json:"term:showsplitbuttons,omitempty"`
+	TermTrimTrailingWhitespace *bool    `json:"term:trimtrailingwhitespace,omitempty"`
 
 	EditorMinimapEnabled      bool    `json:"editor:minimapenabled,omitempty"`
 	EditorStickyScrollEnabled bool    `json:"editor:stickyscrollenabled,omitempty"`
@@ -119,10 +123,18 @@ type SettingsType struct {
 	EditorFontSize            float64 `json:"editor:fontsize,omitempty"`
 	EditorInlineDiff          bool    `json:"editor:inlinediff,omitempty"`
 
-	WebClear               bool   `json:"web:*,omitempty"`
-	WebOpenLinksInternally bool   `json:"web:openlinksinternally,omitempty"`
-	WebDefaultUrl          string `json:"web:defaulturl,omitempty"`
-	WebDefaultSearch       string `json:"web:defaultsearch,omitempty"`
+	WebClear               bool              `json:"web:*,omitempty"`
+	WebOpenLinksInternally bool              `json:"web:openlinksinternally,omitempty"`
+	WebDefaultUrl          string            `json:"web:defaulturl,omitempty"`
+	WebDefaultSearch       string            `json:"web:defaultsearch,omitempty"`
+	WebProxyMode           string            `json:"web:proxymode,omitempty"`
+	WebProxyServer         string            `json:"web:proxyserver,omitempty"`
+	WebRequestHeaders      map[string]string `json:"web:requestheaders,omitempty"`
+	WebResponseHeaders     map[string]string `json:"web:responseheaders,omitempty"`
+	WebProxyBypass         string            `json:"web:proxybypass,omitempty"`
+	WebProxyPacUrl         string            `json:"web:proxypacurl,omitempty"`
+	WebCdpEnabled          bool              `json:"web:cdpenabled,omitempty"`
+	WebCdpPort             *int64            `json:"web:cdpport,omitempty" jsonschema:"minimum=1024,maximum=65535"`
 
 	AutoUpdateClear         bool    `json:"autoupdate:*,omitempty"`
 	AutoUpdateEnabled       bool    `json:"autoupdate:enabled,omitempty"`
@@ -283,32 +295,19 @@ type WebBookmark struct {
 	DisplayOrder float64 `json:"display:order,omitempty"`
 }
 
-// Wave AI panel mode configuration (NEW)
-type AIModeConfigType struct {
-	DisplayName        string   `json:"display:name"`
-	DisplayOrder       float64  `json:"display:order,omitempty"`
-	DisplayIcon        string   `json:"display:icon,omitempty"`
-	DisplayDescription string   `json:"display:description,omitempty"`
-	Provider           string   `json:"ai:provider,omitempty" jsonschema:"enum=wave,enum=google,enum=groq,enum=openrouter,enum=nanogpt,enum=openai,enum=azure,enum=azure-legacy,enum=custom"`
-	APIType            string   `json:"ai:apitype,omitempty" jsonschema:"enum=google-gemini,enum=openai-responses,enum=openai-chat"`
-	Model              string   `json:"ai:model,omitempty"`
-	ThinkingLevel      string   `json:"ai:thinkinglevel,omitempty" jsonschema:"enum=low,enum=medium,enum=high"`
-	Verbosity          string   `json:"ai:verbosity,omitempty" jsonschema:"enum=low,enum=medium,enum=high,description=Text verbosity level (OpenAI Responses API only)"`
-	Endpoint           string   `json:"ai:endpoint,omitempty"`
-	ProxyURL           string   `json:"ai:proxyurl,omitempty"`
-	AzureAPIVersion    string   `json:"ai:azureapiversion,omitempty"`
-	APIToken           string   `json:"ai:apitoken,omitempty"`
-	APITokenSecretName string   `json:"ai:apitokensecretname,omitempty"`
-	AzureResourceName  string   `json:"ai:azureresourcename,omitempty"`
-	AzureDeployment    string   `json:"ai:azuredeployment,omitempty"`
-	Capabilities       []string `json:"ai:capabilities,omitempty" jsonschema:"enum=pdfs,enum=images,enum=tools"`
-	SwitchCompat       []string `json:"ai:switchcompat,omitempty"`
-	WaveAICloud        bool     `json:"waveai:cloud,omitempty"`
-	WaveAIPremium      bool     `json:"waveai:premium,omitempty"`
-}
-
-type AIModeConfigUpdate struct {
-	Configs map[string]AIModeConfigType `json:"configs"`
+// One ACP agent the agent panel can launch. The map key in agents.json is the agent id.
+type AcpAgentConfigType struct {
+	DisplayName   string            `json:"display:name"`
+	DisplayOrder  float64           `json:"display:order,omitempty"`
+	DisplayIcon   string            `json:"display:icon,omitempty"`
+	IconColor     string            `json:"display:iconcolor,omitempty" jsonschema:"enum=blue,enum=green,enum=yellow,enum=purple,enum=rose,enum=cyan,enum=orange,description=Icon color for this agent. Leave unset for automatic color assignment"`
+	DisplayHidden bool              `json:"display:hidden,omitempty"`
+	Enabled       *bool             `json:"enabled,omitempty" jsonschema:"description=Whether the agent can be selected. Unset means enabled; for the Claude Code and Codex CLIs it means enabled only when the CLI is installed"`
+	Type          string            `json:"type,omitempty" jsonschema:"enum=acp,enum=claude,enum=codex,description=acp (default) talks the Agent Client Protocol; claude drives the installed Claude Code CLI over its stream-json protocol; codex drives the installed Codex CLI over its app-server JSON-RPC protocol"`
+	Command       string            `json:"cmd,omitempty"`
+	Args          string            `json:"cmd:args,omitempty" jsonschema:"description=Arguments separated by spaces"`
+	Env           map[string]string `json:"cmd:env,omitempty"`
+	McpServers    []any             `json:"mcpservers,omitempty" jsonschema:"description=MCP servers passed to the agent on session creation"`
 }
 
 type WidgetConfigType struct {
@@ -375,7 +374,7 @@ type FullConfigType struct {
 	TermThemes     map[string]TermThemeType        `json:"termthemes"`
 	Connections    map[string]ConnKeywords         `json:"connections"`
 	Bookmarks      map[string]WebBookmark          `json:"bookmarks"`
-	WaveAIModes    map[string]AIModeConfigType     `json:"waveai"`
+	AcpAgents      map[string]AcpAgentConfigType   `json:"agents"`
 	ConfigErrors   []ConfigError                   `json:"configerrors" configfile:"-"`
 	Version        string                          `json:"version" configfile:"-"`
 	BuildTime      string                          `json:"buildtime" configfile:"-"`
@@ -858,6 +857,17 @@ func SetBaseConfigValue(toMerge waveobj.MetaMapType) error {
 		if val == nil {
 			delete(m, configKey)
 		} else {
+			if values, ok := val.(map[string]any); ok && ctype == reflect.TypeOf(map[string]string{}) {
+				headers := make(map[string]string, len(values))
+				for name, raw := range values {
+					value, ok := raw.(string)
+					if !ok {
+						return fmt.Errorf("expected a string value for %s in %s", name, configKey)
+					}
+					headers[name] = value
+				}
+				val = headers
+			}
 			rtype := reflect.TypeOf(val)
 			if rtype == reflect.TypeOf(dummyNumber) {
 				convertedVal, err := convertJsonNumber(val.(json.Number), ctype)
@@ -960,18 +970,6 @@ func (fc *FullConfigType) CountCustomAIPresets() int {
 	count := 0
 	for presetID := range fc.Presets {
 		if strings.HasPrefix(presetID, "ai@") && presetID != "ai@global" && presetID != "ai@wave" {
-			count++
-		}
-	}
-	return count
-}
-
-// CountCustomAIModes returns the number of custom AI modes the user has defined.
-// Custom AI modes are identified as modes that don't start with "waveai@".
-func (fc *FullConfigType) CountCustomAIModes() int {
-	count := 0
-	for modeID := range fc.WaveAIModes {
-		if !strings.HasPrefix(modeID, "waveai@") {
 			count++
 		}
 	}

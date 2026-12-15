@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { WaveAIModel } from "@/app/aipanel/waveai-model";
+import { AgentModel } from "@/app/agentpanel/agent-model";
 import { BlockNodeModel } from "@/app/block/blocktypes";
 import { appHandleKeyDown } from "@/app/store/keymodel";
 import { modalsModel } from "@/app/store/modalmodel";
@@ -842,11 +842,11 @@ export class TermViewModel implements ViewModel {
             });
             menu.push({ type: "separator" });
             menu.push({
-                label: "Send to Wave AI",
+                label: "Send to Agent",
                 click: () => {
                     if (selection) {
-                        const aiModel = WaveAIModel.getInstance();
-                        aiModel.appendText(selection, true, { scrollToBottom: true });
+                        const aiModel = AgentModel.getInstance();
+                        aiModel.appendText(selection, true);
                         const layoutModel = WorkspaceLayoutModel.getInstance();
                         if (!layoutModel.getAIPanelVisible()) {
                             layoutModel.setAIPanelVisible(true);

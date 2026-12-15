@@ -13,11 +13,13 @@ export type WaveConfigEnv = WaveEnvSubset<{
         FileReadCommand: WaveEnv["rpc"]["FileReadCommand"];
         FileWriteCommand: WaveEnv["rpc"]["FileWriteCommand"];
         SetMetaCommand: WaveEnv["rpc"]["SetMetaCommand"];
+        SetConfigCommand: WaveEnv["rpc"]["SetConfigCommand"];
         GetSecretsLinuxStorageBackendCommand: WaveEnv["rpc"]["GetSecretsLinuxStorageBackendCommand"];
         GetSecretsNamesCommand: WaveEnv["rpc"]["GetSecretsNamesCommand"];
         GetSecretsCommand: WaveEnv["rpc"]["GetSecretsCommand"];
         SetSecretsCommand: WaveEnv["rpc"]["SetSecretsCommand"];
         RecordTEventCommand: WaveEnv["rpc"]["RecordTEventCommand"];
+        AcpAgentStatusCommand: WaveEnv["rpc"]["AcpAgentStatusCommand"];
     };
     atoms: {
         fullConfigAtom: WaveEnv["atoms"]["fullConfigAtom"];

@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 读取配置模型的文件、编辑状态和错误。
+// [OUTPUT]: 显示配置文件导航和编辑视图。
+// [POS]: 配置容器显示通用错误。Secrets 视图自行显示错误和恢复操作。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { Tooltip } from "@/app/element/tooltip";
 import { globalStore } from "@/app/store/jotaiStore";
 import { tryReinjectKey } from "@/app/store/keymodel";
@@ -261,7 +266,7 @@ const WaveConfigView = memo(({ blockId, model }: ViewComponentProps<WaveConfigVi
                                     </button>
                                 </div>
                             )}
-                            {errorMessage && (
+                            {errorMessage && !selectedFile.isSecrets && (
                                 <div className="bg-error text-primary px-4 py-2 border-b border-error flex items-center justify-between">
                                     <span>{errorMessage}</span>
                                     <button

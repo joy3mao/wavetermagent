@@ -36,8 +36,7 @@ const (
 	ConfigKey_AiFontSize                     = "ai:fontsize"
 	ConfigKey_AiFixedFontSize                = "ai:fixedfontsize"
 
-	ConfigKey_WaveAiShowCloudModes           = "waveai:showcloudmodes"
-	ConfigKey_WaveAiDefaultMode              = "waveai:defaultmode"
+	ConfigKey_AcpDefaultAgent                = "acp:defaultagent"
 
 	ConfigKey_TermClear                      = "term:*"
 	ConfigKey_TermFontSize                   = "term:fontsize"
@@ -72,6 +71,14 @@ const (
 	ConfigKey_WebOpenLinksInternally         = "web:openlinksinternally"
 	ConfigKey_WebDefaultUrl                  = "web:defaulturl"
 	ConfigKey_WebDefaultSearch               = "web:defaultsearch"
+	ConfigKey_WebProxyMode                   = "web:proxymode"
+	ConfigKey_WebProxyServer                 = "web:proxyserver"
+	ConfigKey_WebRequestHeaders              = "web:requestheaders"
+	ConfigKey_WebResponseHeaders             = "web:responseheaders"
+	ConfigKey_WebProxyBypass                 = "web:proxybypass"
+	ConfigKey_WebProxyPacUrl                 = "web:proxypacurl"
+	ConfigKey_WebCdpEnabled                  = "web:cdpenabled"
+	ConfigKey_WebCdpPort                     = "web:cdpport"
 
 	ConfigKey_AutoUpdateClear                = "autoupdate:*"
 	ConfigKey_AutoUpdateEnabled              = "autoupdate:enabled"

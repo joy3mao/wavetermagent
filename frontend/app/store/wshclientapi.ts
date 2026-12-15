@@ -18,16 +18,58 @@ export class RpcApiType {
         this.mockClient = client;
     }
 
+    // command "acpagentstatus" [call]
+    AcpAgentStatusCommand(client: WshClient, opts?: RpcOpts): Promise<{[key: string]: AcpAgentStatus}> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "acpagentstatus", null, opts);
+        return client.wshRpcCall("acpagentstatus", null, opts);
+    }
+
+    // command "acpcall" [call]
+    AcpCallCommand(client: WshClient, data: CommandAcpCallData, opts?: RpcOpts): Promise<any> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "acpcall", data, opts);
+        return client.wshRpcCall("acpcall", data, opts);
+    }
+
+    // command "acpcancel" [call]
+    AcpCancelCommand(client: WshClient, data: CommandAcpSessionData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "acpcancel", data, opts);
+        return client.wshRpcCall("acpcancel", data, opts);
+    }
+
+    // command "acpconnect" [call]
+    AcpConnectCommand(client: WshClient, data: CommandAcpConnectData, opts?: RpcOpts): Promise<CommandAcpConnectRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "acpconnect", data, opts);
+        return client.wshRpcCall("acpconnect", data, opts);
+    }
+
+    // command "acpdisconnect" [call]
+    AcpDisconnectCommand(client: WshClient, data: string, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "acpdisconnect", data, opts);
+        return client.wshRpcCall("acpdisconnect", data, opts);
+    }
+
+    // command "acpprompt" [call]
+    AcpPromptCommand(client: WshClient, data: CommandAcpPromptData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "acpprompt", data, opts);
+        return client.wshRpcCall("acpprompt", data, opts);
+    }
+
+    // command "acprespond" [call]
+    AcpRespondCommand(client: WshClient, data: CommandAcpRespondData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "acprespond", data, opts);
+        return client.wshRpcCall("acprespond", data, opts);
+    }
+
+    // command "acpterminaloutput" [call]
+    AcpTerminalOutputCommand(client: WshClient, data: CommandAcpTerminalData, opts?: RpcOpts): Promise<TerminalOutputResponse> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "acpterminaloutput", data, opts);
+        return client.wshRpcCall("acpterminaloutput", data, opts);
+    }
+
     // command "activity" [call]
     ActivityCommand(client: WshClient, data: ActivityUpdate, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "activity", data, opts);
         return client.wshRpcCall("activity", data, opts);
-    }
-
-    // command "aisendmessage" [call]
-    AiSendMessageCommand(client: WshClient, data: AiMessageData, opts?: RpcOpts): Promise<void> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "aisendmessage", data, opts);
-        return client.wshRpcCall("aisendmessage", data, opts);
     }
 
     // command "authenticate" [call]
@@ -366,12 +408,6 @@ export class RpcApiType {
         return client.wshRpcCall("fileread", data, opts);
     }
 
-    // command "filerestorebackup" [call]
-    FileRestoreBackupCommand(client: WshClient, data: CommandFileRestoreBackupData, opts?: RpcOpts): Promise<void> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "filerestorebackup", data, opts);
-        return client.wshRpcCall("filerestorebackup", data, opts);
-    }
-
     // command "filestream" [call]
     FileStreamCommand(client: WshClient, data: CommandFileStreamData, opts?: RpcOpts): Promise<FileInfo> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "filestream", data, opts);
@@ -490,24 +526,6 @@ export class RpcApiType {
     GetVarCommand(client: WshClient, data: CommandVarData, opts?: RpcOpts): Promise<CommandVarResponseData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getvar", data, opts);
         return client.wshRpcCall("getvar", data, opts);
-    }
-
-    // command "getwaveaichat" [call]
-    GetWaveAIChatCommand(client: WshClient, data: CommandGetWaveAIChatData, opts?: RpcOpts): Promise<UIChat> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getwaveaichat", data, opts);
-        return client.wshRpcCall("getwaveaichat", data, opts);
-    }
-
-    // command "getwaveaimodeconfig" [call]
-    GetWaveAIModeConfigCommand(client: WshClient, opts?: RpcOpts): Promise<AIModeConfigUpdate> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getwaveaimodeconfig", null, opts);
-        return client.wshRpcCall("getwaveaimodeconfig", null, opts);
-    }
-
-    // command "getwaveairatelimit" [call]
-    GetWaveAIRateLimitCommand(client: WshClient, opts?: RpcOpts): Promise<RateLimitInfo> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getwaveairatelimit", null, opts);
-        return client.wshRpcCall("getwaveairatelimit", null, opts);
     }
 
     // command "jobcmdexited" [call]
@@ -982,30 +1000,6 @@ export class RpcApiType {
     WaitForRouteCommand(client: WshClient, data: CommandWaitForRouteData, opts?: RpcOpts): Promise<boolean> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "waitforroute", data, opts);
         return client.wshRpcCall("waitforroute", data, opts);
-    }
-
-    // command "waveaiaddcontext" [call]
-    WaveAIAddContextCommand(client: WshClient, data: CommandWaveAIAddContextData, opts?: RpcOpts): Promise<void> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "waveaiaddcontext", data, opts);
-        return client.wshRpcCall("waveaiaddcontext", data, opts);
-    }
-
-    // command "waveaienabletelemetry" [call]
-    WaveAIEnableTelemetryCommand(client: WshClient, opts?: RpcOpts): Promise<void> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "waveaienabletelemetry", null, opts);
-        return client.wshRpcCall("waveaienabletelemetry", null, opts);
-    }
-
-    // command "waveaigettooldiff" [call]
-    WaveAIGetToolDiffCommand(client: WshClient, data: CommandWaveAIGetToolDiffData, opts?: RpcOpts): Promise<CommandWaveAIGetToolDiffRtnData> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "waveaigettooldiff", data, opts);
-        return client.wshRpcCall("waveaigettooldiff", data, opts);
-    }
-
-    // command "waveaitoolapprove" [call]
-    WaveAIToolApproveCommand(client: WshClient, data: CommandWaveAIToolApproveData, opts?: RpcOpts): Promise<void> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "waveaitoolapprove", data, opts);
-        return client.wshRpcCall("waveaitoolapprove", data, opts);
     }
 
     // command "wavefilereadstream" [call]

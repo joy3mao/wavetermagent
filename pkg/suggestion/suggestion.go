@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 从本地或 SFTP 目录读取文件候选项。
+// [OUTPUT]: 返回按查询匹配度排序的路径建议。
+// [POS]: SSH 路径补全与本地路径补全共用匹配逻辑。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package suggestion
 
 import (
@@ -10,6 +15,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -17,6 +23,7 @@ import (
 	"github.com/junegunn/fzf/src/algo"
 	"github.com/junegunn/fzf/src/util"
 	"github.com/wavetermdev/waveterm/pkg/faviconcache"
+	"github.com/wavetermdev/waveterm/pkg/remote/fileshare/wshfs"
 	"github.com/wavetermdev/waveterm/pkg/util/fileutil"
 	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
@@ -39,13 +46,39 @@ func (m *MockDirEntry) Info() (fs.FileInfo, error) { return nil, fs.ErrInvalid }
 
 var PathSepStr = string(os.PathSeparator)
 
+type filePathOps struct {
+	sep        string
+	expandHome func(string) (string, error)
+	isAbs      func(string) bool
+	join       func(...string) string
+	dir        func(string) string
+	base       func(string) string
+}
+
+func getFilePathOps(ctx context.Context, host string) filePathOps {
+	if !wshfs.UsesSFTP(host) {
+		return filePathOps{PathSepStr, wavebase.ExpandHomeDir, filepath.IsAbs, filepath.Join, filepath.Dir, filepath.Base}
+	}
+	expandHome := func(name string) (string, error) {
+		if name != "~" && !strings.HasPrefix(name, "~/") {
+			return name, nil
+		}
+		info, err := wshfs.Stat(ctx, "wsh://"+host+"/~")
+		if err != nil {
+			return "", err
+		}
+		return path.Join(info.Path, strings.TrimPrefix(strings.TrimPrefix(name, "~"), "/")), nil
+	}
+	return filePathOps{"/", expandHome, path.IsAbs, path.Join, path.Dir, path.Base}
+}
+
 // ensureTrailingSlash makes sure s ends with a slash.
-func ensureTrailingSlash(s string) string {
+func ensureTrailingSlash(s string, sep string) string {
 	if s == "" {
 		return s
 	}
-	if !strings.HasSuffix(s, PathSepStr) {
-		return s + PathSepStr
+	if !strings.HasSuffix(s, sep) {
+		return s + sep
 	}
 	return s
 }
@@ -61,13 +94,13 @@ func ensureTrailingSlash(s string) string {
 // In addition, if there is a slash anywhere in the query (but not at the end),
 // we treat everything before the last slash as a relative directory to search
 // in, and the portion after the last slash as the search term.
-func resolveFileQuery(cwd string, query string) (string, string, string, error) {
+func resolveFileQuery(cwd string, query string, paths filePathOps) (string, string, string, error) {
 	// If no current working directory, default to "~".
 	if cwd == "" {
 		cwd = "~"
 	}
 	var err error
-	cwd, err = wavebase.ExpandHomeDir(cwd)
+	cwd, err = paths.expandHome(cwd)
 	if err != nil {
 		return "", "", "", fmt.Errorf("error expanding home dir: %w", err)
 	}
@@ -75,10 +108,10 @@ func resolveFileQuery(cwd string, query string) (string, string, string, error) 
 		return cwd, "", "", nil
 	}
 	// Expand home if needed.
-	tildeSlash := "~" + PathSepStr
+	tildeSlash := "~" + paths.sep
 	if query == "~" || strings.HasPrefix(query, tildeSlash) {
 		ogQuery := query
-		query, err = wavebase.ExpandHomeDir(query)
+		query, err = paths.expandHome(query)
 		if err != nil {
 			return "", "", "", fmt.Errorf("error expanding query home dir: %w", err)
 		}
@@ -87,43 +120,43 @@ func resolveFileQuery(cwd string, query string) (string, string, string, error) 
 		}
 	}
 	// Handle absolute queries.
-	if filepath.IsAbs(query) {
-		if filepath.Dir(query) == query {
+	if paths.isAbs(query) {
+		if paths.dir(query) == query {
 			return query, query, "", nil
 		}
-		if strings.HasSuffix(query, PathSepStr) {
+		if strings.HasSuffix(query, paths.sep) {
 			// Remove trailing slash for canonical directory path.
-			baseDir := strings.TrimRight(query, PathSepStr)
+			baseDir := strings.TrimRight(query, paths.sep)
 			// But keep the trailing slash in the queryPrefix for display.
 			queryPrefix := query
 			return baseDir, queryPrefix, "", nil
 		}
 		// Otherwise, e.g. "/var/f"
-		baseDir := filepath.Dir(query)
-		queryPrefix := filepath.Dir(query)
-		searchTerm := filepath.Base(query)
+		baseDir := paths.dir(query)
+		queryPrefix := paths.dir(query)
+		searchTerm := paths.base(query)
 		return baseDir, queryPrefix, searchTerm, nil
 	}
 
 	// For relative queries:
 	// If the query ends with a slash (e.g. "./" or "waveterm/"), then treat it
 	// as a directory listing.
-	if strings.HasSuffix(query, PathSepStr) {
-		fullPath := filepath.Join(cwd, query)
-		baseDir := strings.TrimRight(fullPath, PathSepStr)
+	if strings.HasSuffix(query, paths.sep) {
+		fullPath := paths.join(cwd, query)
+		baseDir := fullPath
 		queryPrefix := query
 		return baseDir, queryPrefix, "", nil
 	}
 
 	// If there is a slash in the query, split into directory part and search term.
-	if idx := strings.LastIndex(query, PathSepStr); idx != -1 {
+	if idx := strings.LastIndex(query, paths.sep); idx != -1 {
 		dirPart := query[:idx]
 		term := query[idx+1:]
-		baseDir := filepath.Join(cwd, dirPart)
+		baseDir := paths.join(cwd, dirPart)
 		// For display purposes, set queryPrefix to the dirPart with a trailing slash.
 		queryPrefix := ""
 		if dirPart != "" {
-			queryPrefix = ensureTrailingSlash(dirPart)
+			queryPrefix = ensureTrailingSlash(dirPart, paths.sep)
 		}
 		return baseDir, queryPrefix, term, nil
 	}
@@ -364,7 +397,8 @@ func fetchFileSuggestions(ctx context.Context, data wshrpc.FetchSuggestionsData)
 	}
 
 	// Resolve the base directory, query prefix (for display) and search term.
-	baseDir, queryPrefix, searchTerm, err := resolveFileQuery(data.FileCwd, data.Query)
+	paths := getFilePathOps(ctx, data.FileConnection)
+	baseDir, queryPrefix, searchTerm, err := resolveFileQuery(data.FileCwd, data.Query, paths)
 	if err != nil {
 		return nil, fmt.Errorf("error resolving base dir: %w", err)
 	}
@@ -373,7 +407,7 @@ func fetchFileSuggestions(ctx context.Context, data wshrpc.FetchSuggestionsData)
 	listingCtx, cancelFn := context.WithCancel(ctx)
 	defer cancelFn()
 
-	entriesCh, err := listDirectory(listingCtx, data.WidgetId, baseDir, 1000)
+	entriesCh, err := listDirectory(listingCtx, data.WidgetId, data.FileConnection, baseDir, paths.dir, 1000)
 	if err != nil {
 		return nil, fmt.Errorf("error listing directory: %w", err)
 	}
@@ -457,8 +491,8 @@ func fetchFileSuggestions(ctx context.Context, data wshrpc.FetchSuggestionsData)
 	var suggestions []wshrpc.SuggestionType
 	for _, candidate := range scoredEntries {
 		fileName := candidate.ent.Name()
-		fullPath := filepath.Join(baseDir, fileName)
-		suggestionFileName := filepath.Join(queryPrefix, fileName)
+		fullPath := paths.join(baseDir, fileName)
+		suggestionFileName := paths.join(queryPrefix, fileName)
 		offset := len(suggestionFileName) - len(fileName)
 		if offset > 0 && len(candidate.positions) > 0 {
 			// Adjust match positions to account for the query prefix.

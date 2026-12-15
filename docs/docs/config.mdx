@@ -30,6 +30,39 @@ wsh editconfig
 
 :::
 
+## Voice input in the Agent Panel
+
+Click the microphone next to the attachment button, speak, then click again to stop. Wave uses SenseVoiceSmall INT8 to transcribe Mandarin and English offline, and converts Chinese text to Simplified Chinese. Audio stays on your device, and Wave inserts the result at the cursor or replaces the selected text in your draft. Review the draft and send it when ready. Press Esc to cancel.
+
+On first launch, Wave copies and verifies the bundled model in the `voice-models/sensevoice-small-int8` subdirectory of its data directory. On macOS, the default location is `~/Library/Application Support/waveterm/voice-models/sensevoice-small-int8/`. Wave reuses a valid cached copy on subsequent launches. When upgrading from Whisper, Wave removes the old bundled model from its cache after it verifies the SenseVoice files.
+
+In native Claude Code sessions, **Limits** shows the available subscription windows after the session opens. Colored fill represents used quota, and the percentage shows what remains. Claude Code can omit these limits for accounts or providers that do not report subscription usage.
+
+## Codex in the Agent Panel
+
+Open **Settings → Agents** and add a Codex entry. The **Icon color** selector beside the agent name offers seven colors and an automatic setting. JSON configurations use the optional `display:iconcolor` field. To use the installed CLI, select **Codex CLI (app-server JSON-RPC)**. Leave the executable field empty to use `codex` from your login shell's PATH, or supply the full path to the CLI. Sign in with `codex login` if needed.
+
+Select Codex in the Agent Panel. Use the new-session button to choose a working directory or enter a path. The model picker shows the models and reasoning levels supplied by Codex. Changes apply to the next prompt in the same conversation. Context usage appears once Codex reports token counts. The **Permissions** selector sets the current thread’s permissions. New Codex conversations start with **Full Access**. This lets Codex run without a filesystem sandbox or approval prompts. Choose collaboration mode in **Mode**. The **Limits** row reads quota as soon as Codex connects. It keeps the account quota visible when you change conversations. The yellow and blue fills show used quota. The unfilled track and percentage show what remains. Hover over a bar for its reset time. If quota is unavailable, click **Retry**. Type `/` to browse commands, or `/$` to select an enabled skill for the current working directory. `/skills` refreshes the skill list. `/rename` updates the thread name, and `/mcp` lists configured servers and their authentication status. To permanently delete a Codex conversation, open session history, click its trash icon, then confirm **Delete**.
+
+### Codex over ACP
+
+The [Codex ACP adapter](https://github.com/agentclientprotocol/codex-acp) exposes Codex App Server over the Agent Client Protocol. In **Settings → Agents**, create an agent with connection **ACP (Agent Client Protocol)**, executable `npx`, and arguments `-y @agentclientprotocol/codex-acp`. Save and select it in the Agent Panel. The first launch can download the package.
+
+The equivalent entry in `agents.json` is:
+
+```json
+{
+  "codex-acp": {
+    "type": "acp",
+    "display:name": "Codex (ACP)",
+    "cmd": "npx",
+    "cmd:args": "-y @agentclientprotocol/codex-acp"
+  }
+}
+```
+
+Use the panel's sign-in prompt if the adapter requests authentication. If you install the adapter globally with `npm install -g @agentclientprotocol/codex-acp`, use executable `codex-acp` and leave the arguments empty. The adapter bundles a compatible Codex CLI. To use a specific binary, set `CODEX_PATH` to its absolute path in the agent's environment.
+
 ## Configuration Keys
 
 | Key Name                             | Type     | Function                                                                                                                                                                                                                                                      |
@@ -41,6 +74,7 @@ wsh editconfig
 | app:ctrlvpaste                       | bool     | On Windows/Linux, when null (default) uses Control+V on Windows only. Set to true to force Control+V on all non-macOS platforms, false to disable the accelerator. macOS always uses Command+V regardless of this setting                                     |
 | app:confirmquit <VersionBadge version="v0.14" />                     | bool     | Set to false to disable the quit confirmation dialog when closing Wave Terminal (defaults to true, requires app restart)                                                                                                                                      |
 | app:hideaibutton <VersionBadge version="v0.14" />                    | bool     | Set to true to hide the AI button in the tab bar (defaults to false)                                                                                                                                                                                          |
+| acp:defaultagent                     | string   | ID of the ACP agent the agent panel selects by default. Agents are defined in `agents.json` (defaults to `claude-code`)                                                                                                                                        |
 | app:disablectrlshiftarrows <VersionBadge version="v0.14" />          | bool     | Set to true to disable Ctrl+Shift block-navigation keybindings (`Arrow` and `h/j/k/l`) (defaults to false)                                                                                                                                                    |
 | app:disablectrlshiftdisplay <VersionBadge version="v0.14" />         | bool     | Set to true to disable the Ctrl+Shift visual indicator display (defaults to false)                                                                                                                                                                            |
 | app:focusfollowscursor <VersionBadge version="v0.14" />              | string   | Controls whether block focus follows cursor movement: `"off"` (default), `"on"` (all blocks), or `"term"` (terminal blocks only)                                                                                                                             |
@@ -89,6 +123,14 @@ wsh editconfig
 | web:openlinksinternally              | bool     | set to false to open web links in external browser                                                                                                                                                                                                            |
 | web:defaulturl                       | string   | default web page to open in the web widget when no url is provided (homepage)                                                                                                                                                                                 |
 | web:defaultsearch                    | string   | search template for web searches. e.g. `https://www.google.com/search?q={query}`. "\{query}" gets replaced by search term                                                                                                                                     |
+| web:cdpenabled                       | bool     | Enable the local CDP bridge for Playwright and other CDP clients. Defaults to false. Changes apply immediately. |
+| web:cdpport                          | int      | Local CDP bridge port. Defaults to 9222. Valid values are 1024–65535. Changing the port disconnects existing CDP clients. |
+| web:proxymode                        | string   | proxy mode for web blocks: `system` (default), `direct`, `fixed` (uses `web:proxyserver`) or `pac` (uses `web:proxypacurl`). Changes apply immediately                                                                                                          |
+| web:proxyserver                      | string   | proxy server for `fixed` mode, e.g. `http://127.0.0.1:7890` or `socks5://127.0.0.1:1080`                                                                                                                                                                      |
+| web:requestheaders | object | HTTP request headers to set for all Web blocks, keyed by header name. Changes apply on the next request. |
+| web:responseheaders | object | HTTP response headers to override in all Web blocks, keyed by header name. |
+| web:proxybypass                      | string   | comma-separated hosts that skip the proxy in `fixed` mode, e.g. `*.example.com,10.0.0.0/8`. Localhost is always bypassed                                                                                                                                      |
+| web:proxypacurl                      | string   | PAC script for `pac` mode, for per-site auto-switch rules. Accepts an http(s) URL, a `file://` URL, or an absolute local path (e.g. `/path/to/proxy.pac`, `~/proxy.pac`)                                                                                  |
 | autoupdate:enabled                   | bool     | enable/disable checking for updates (requires app restart)                                                                                                                                                                                                    |
 | autoupdate:intervalms                | float64  | time in milliseconds to wait between update checks (requires app restart)                                                                                                                                                                                     |
 | autoupdate:installonquit             | bool     | whether to automatically install updates on quit (requires app restart)                                                                                                                                                                                       |
@@ -157,8 +199,7 @@ For reference, this is the current default configuration (v0.14.0):
     "term:cursorblink": false,
     "term:copyonselect": true,
     "term:durable": false,
-    "waveai:showcloudmodes": true,
-    "waveai:defaultmode": "waveai@balanced",
+    "acp:defaultagent": "claude-code",
     "preview:defaultsort": "name"
 }
 ```
@@ -181,6 +222,23 @@ To avoid putting secrets directly in config files, Wave supports environment var
   "ai:baseurl": "$ENV:AI_BASEURL:https://api.openai.com/v1"
 }
 ```
+
+## Web Page Zoom
+
+Web blocks automatically fit pages with horizontal overflow to the block width. In the Web block settings menu, **Set Zoom Factor** lets you choose a fixed percentage or return to **Fit to Width**.
+
+## Browser CDP Debugging
+
+In **Wave Config → Browser**, enable CDP and set the port. Changes apply when saved. The bridge listens on the loopback address. It exposes the embedded Web blocks to local CDP clients. All Web blocks use the same persistent browser session and Browser proxy settings. Wave’s own interface uses its original session. Existing website sessions stored in the old partition require a new sign-in in the Web blocks.
+
+```sh
+playwright-cli -s=wave attach --cdp=http://127.0.0.1:9222
+playwright-cli -s=wave tab-list
+playwright-cli -s=wave tab-select 0
+playwright-cli -s=wave snapshot
+```
+
+Open a Web block before connecting. Select the index matching the website URL. Open additional Web blocks in a Wave terminal with `wsh web open <url>`. The bridge displays this command when a CDP client requests a new tab. If a new block is missing from the list, detach and attach again. Run `playwright-cli -s=wave detach` to disconnect.
 
 ## WebBookmarks Configuration
 

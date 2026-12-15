@@ -1,8 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { waveAIHasFocusWithin } from "@/app/aipanel/waveai-focus-utils";
-import { WaveAIModel } from "@/app/aipanel/waveai-model";
+import { waveAIHasFocusWithin } from "@/app/agentpanel/agent-focus-utils";
+import { AgentModel } from "@/app/agentpanel/agent-model";
 import { getBlockComponentModel } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { getLayoutModelForStaticTab } from "@/layout/index";
@@ -76,7 +76,7 @@ export class FocusManager {
     refocusNode() {
         const ftype = globalStore.get(this.focusType);
         if (ftype == "waveai") {
-            WaveAIModel.getInstance().focusInput();
+            AgentModel.getInstance().focusInput();
             return;
         }
         const layoutModel = getLayoutModelForStaticTab();

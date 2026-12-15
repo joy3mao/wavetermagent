@@ -5,41 +5,36 @@
 
 declare global {
 
-    // wshrpc.AIAttachedFile
-    type AIAttachedFile = {
-        name: string;
-        type: string;
-        size: number;
-        data64: string;
-    };
-
-    // wconfig.AIModeConfigType
-    type AIModeConfigType = {
+    // wconfig.AcpAgentConfigType
+    type AcpAgentConfigType = {
         "display:name": string;
         "display:order"?: number;
         "display:icon"?: string;
-        "display:description"?: string;
-        "ai:provider"?: string;
-        "ai:apitype"?: string;
-        "ai:model"?: string;
-        "ai:thinkinglevel"?: string;
-        "ai:verbosity"?: string;
-        "ai:endpoint"?: string;
-        "ai:proxyurl"?: string;
-        "ai:azureapiversion"?: string;
-        "ai:apitoken"?: string;
-        "ai:apitokensecretname"?: string;
-        "ai:azureresourcename"?: string;
-        "ai:azuredeployment"?: string;
-        "ai:capabilities"?: string[];
-        "ai:switchcompat"?: string[];
-        "waveai:cloud"?: boolean;
-        "waveai:premium"?: boolean;
+        "display:iconcolor"?: string;
+        "display:hidden"?: boolean;
+        enabled?: boolean;
+        type?: string;
+        cmd?: string;
+        "cmd:args"?: string;
+        "cmd:env"?: {[key: string]: string};
+        mcpservers?: any[];
     };
 
-    // wconfig.AIModeConfigUpdate
-    type AIModeConfigUpdate = {
-        configs: {[key: string]: AIModeConfigType};
+    // wshrpc.AcpAgentStatus
+    type AcpAgentStatus = {
+        installed: boolean;
+        enabled: boolean;
+    };
+
+    // acp.AcpEvent
+    type AcpEvent = {
+        connid: string;
+        kind: string;
+        sessionid?: string;
+        requestid?: string;
+        method?: string;
+        payload?: any;
+        error?: string;
     };
 
     // wshrpc.ActivityDisplayType
@@ -78,11 +73,6 @@ declare global {
         blocks?: {[key: string]: number};
         wshcmds?: {[key: string]: number};
         conn?: {[key: string]: number};
-    };
-
-    // wshrpc.AiMessageData
-    type AiMessageData = {
-        message?: string;
     };
 
     // wshrpc.AppInfo
@@ -224,6 +214,52 @@ declare global {
     type CloseTabRtnType = {
         closewindow?: boolean;
         newactivetabid?: string;
+    };
+
+    // wshrpc.CommandAcpCallData
+    type CommandAcpCallData = {
+        connid: string;
+        method: string;
+        params?: any;
+    };
+
+    // wshrpc.CommandAcpConnectData
+    type CommandAcpConnectData = {
+        agentid: string;
+    };
+
+    // wshrpc.CommandAcpConnectRtnData
+    type CommandAcpConnectRtnData = {
+        connid: string;
+        agentcapabilities?: any;
+        agentinfo?: any;
+        authmethods?: any;
+    };
+
+    // wshrpc.CommandAcpPromptData
+    type CommandAcpPromptData = {
+        connid: string;
+        sessionid: string;
+        prompt: any;
+    };
+
+    // wshrpc.CommandAcpRespondData
+    type CommandAcpRespondData = {
+        connid: string;
+        requestid: string;
+        result: any;
+    };
+
+    // wshrpc.CommandAcpSessionData
+    type CommandAcpSessionData = {
+        connid: string;
+        sessionid: string;
+    };
+
+    // wshrpc.CommandAcpTerminalData
+    type CommandAcpTerminalData = {
+        connid: string;
+        terminalid: string;
     };
 
     // wshrpc.CommandAuthenticateJobManagerData
@@ -385,12 +421,6 @@ declare global {
         opts?: FileCopyOpts;
     };
 
-    // wshrpc.CommandFileRestoreBackupData
-    type CommandFileRestoreBackupData = {
-        backupfilepath: string;
-        restoretofilename: string;
-    };
-
     // wshrpc.CommandFileStreamData
     type CommandFileStreamData = {
         info: FileInfo;
@@ -411,11 +441,6 @@ declare global {
     // wshrpc.CommandGetTempDirData
     type CommandGetTempDirData = {
         filename?: string;
-    };
-
-    // wshrpc.CommandGetWaveAIChatData
-    type CommandGetWaveAIChatData = {
-        chatid: string;
     };
 
     // wshrpc.CommandJobCmdExitedData
@@ -727,32 +752,6 @@ declare global {
         waitms: number;
     };
 
-    // wshrpc.CommandWaveAIAddContextData
-    type CommandWaveAIAddContextData = {
-        files?: AIAttachedFile[];
-        text?: string;
-        submit?: boolean;
-        newchat?: boolean;
-    };
-
-    // wshrpc.CommandWaveAIGetToolDiffData
-    type CommandWaveAIGetToolDiffData = {
-        chatid: string;
-        toolcallid: string;
-    };
-
-    // wshrpc.CommandWaveAIGetToolDiffRtnData
-    type CommandWaveAIGetToolDiffRtnData = {
-        originalcontents64: string;
-        modifiedcontents64: string;
-    };
-
-    // wshrpc.CommandWaveAIToolApproveData
-    type CommandWaveAIToolApproveData = {
-        toolcallid: string;
-        approval?: string;
-    };
-
     // wshrpc.CommandWaveFileReadStreamData
     type CommandWaveFileReadStreamData = {
         zoneid: string;
@@ -1018,7 +1017,7 @@ declare global {
         termthemes: {[key: string]: TermThemeType};
         connections: {[key: string]: ConnKeywords};
         bookmarks: {[key: string]: WebBookmark};
-        waveai: {[key: string]: AIModeConfigType};
+        agents: {[key: string]: AcpAgentConfigType};
         configerrors: ConfigError[];
         version: string;
         buildtime: string;
@@ -1143,8 +1142,6 @@ declare global {
         "ai:apiversion"?: string;
         "ai:maxtokens"?: number;
         "ai:timeoutms"?: number;
-        "aifilediff:chatid"?: string;
-        "aifilediff:toolcallid"?: string;
         "editor:*"?: boolean;
         "editor:minimapenabled"?: boolean;
         "editor:stickyscrollenabled"?: boolean;
@@ -1166,9 +1163,6 @@ declare global {
         "layout:widgetsvisible"?: boolean;
         "waveai:panelopen"?: boolean;
         "waveai:panelwidth"?: number;
-        "waveai:model"?: string;
-        "waveai:chatid"?: string;
-        "waveai:widgetcontext"?: boolean;
         "term:*"?: boolean;
         "term:fontsize"?: number;
         "term:fontfamily"?: string;
@@ -1246,9 +1240,6 @@ declare global {
         "builder:layout"?: {[key: string]: number};
         "builder:appid"?: string;
         "builder:env"?: {[key: string]: string};
-        "waveai:chatid"?: string;
-        "waveai:mode"?: string;
-        "waveai:maxoutputtokens"?: number;
     };
 
     // wshrpc.PathCommandData
@@ -1301,16 +1292,6 @@ declare global {
         memfree?: number;
         numcpu?: number;
         cpusum?: number;
-    };
-
-    // uctypes.RateLimitInfo
-    type RateLimitInfo = {
-        req: number;
-        reqlimit: number;
-        preq: number;
-        preqlimit: number;
-        resetepoch: number;
-        unknown?: boolean;
     };
 
     // wshrpc.RemoteInfo
@@ -1402,8 +1383,7 @@ declare global {
         "ai:proxyurl"?: string;
         "ai:fontsize"?: number;
         "ai:fixedfontsize"?: number;
-        "waveai:showcloudmodes"?: boolean;
-        "waveai:defaultmode"?: string;
+        "acp:defaultagent"?: string;
         "term:*"?: boolean;
         "term:fontsize"?: number;
         "term:fontfamily"?: string;
@@ -1435,6 +1415,14 @@ declare global {
         "web:openlinksinternally"?: boolean;
         "web:defaulturl"?: string;
         "web:defaultsearch"?: string;
+        "web:proxymode"?: string;
+        "web:proxyserver"?: string;
+        "web:requestheaders"?: {[key: string]: string};
+        "web:responseheaders"?: {[key: string]: string};
+        "web:proxybypass"?: string;
+        "web:proxypacurl"?: string;
+        "web:cdpenabled"?: boolean;
+        "web:cdpport"?: number;
         "autoupdate:*"?: boolean;
         "autoupdate:enabled"?: boolean;
         "autoupdate:intervalms"?: number;
@@ -1589,6 +1577,7 @@ declare global {
         "debug:panictype"?: string;
         "block:view"?: string;
         "block:controller"?: string;
+        "block:subblock"?: boolean;
         "ai:backendtype"?: string;
         "ai:local"?: boolean;
         "wsh:cmd"?: string;
@@ -1717,53 +1706,29 @@ declare global {
         cursor: string;
     };
 
+    // acp.TerminalExitStatus
+    type TerminalExitStatus = {
+        exitCode?: number;
+        signal?: string;
+    };
+
+    // acp.TerminalOutputResponse
+    type TerminalOutputResponse = {
+        output: string;
+        truncated: boolean;
+        exitStatus?: TerminalExitStatus;
+    };
+
     // wshrpc.TimeSeriesData
     type TimeSeriesData = {
         ts: number;
         values: {[key: string]: number};
     };
 
-    // uctypes.UIChat
-    type UIChat = {
-        chatid: string;
-        apitype: string;
-        model: string;
-        apiversion: string;
-        messages: UIMessage[];
-    };
-
     // waveobj.UIContext
     type UIContext = {
         windowid: string;
         activetabid: string;
-    };
-
-    // uctypes.UIMessage
-    type UIMessage = {
-        id: string;
-        role: string;
-        metadata?: any;
-        parts?: UIMessagePart[];
-    };
-
-    // uctypes.UIMessagePart
-    type UIMessagePart = {
-        type: string;
-        text?: string;
-        state?: string;
-        toolCallId?: string;
-        input?: any;
-        output?: any;
-        errorText?: string;
-        providerExecuted?: boolean;
-        sourceId?: string;
-        url?: string;
-        title?: string;
-        filename?: string;
-        mediaType?: string;
-        id?: string;
-        data?: any;
-        providerMetadata?: {[key: string]: any};
     };
 
     // userinput.UserInputRequest

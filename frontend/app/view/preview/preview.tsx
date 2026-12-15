@@ -1,6 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 使用 Files 模型和路径补全 RPC。
+// [OUTPUT]: 渲染文件预览及打开文件面板。
+// [POS]: 将 SSH 路径补全交给桌面端的 SFTP 服务。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { CenteredDiv } from "@/app/element/quickelems";
 import { globalStore } from "@/app/store/jotaiStore";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -71,10 +76,7 @@ const fetchSuggestions = async (
     reqContext: SuggestionRequestContext
 ): Promise<FetchSuggestionsResponse> => {
     const conn = await globalStore.get(model.connection);
-    let route = makeConnRoute(conn);
-    if (isBlank(conn)) {
-        route = null;
-    }
+    const route = conn?.startsWith("wsl://") || conn?.startsWith("local:") ? makeConnRoute(conn) : null;
     if (reqContext?.dispose) {
         env.rpc.DisposeSuggestionsCommand(TabRpcClient, reqContext.widgetid, { noresponse: true, route: route });
         return null;
@@ -85,7 +87,7 @@ const fetchSuggestions = async (
     }
     const sdata = {
         suggestiontype: "file",
-        "file:cwd": fileInfo.path,
+        "file:cwd": fileInfo.isdir ? fileInfo.path : fileInfo.dir,
         query: query,
         widgetid: reqContext.widgetid,
         reqnum: reqContext.reqnum,

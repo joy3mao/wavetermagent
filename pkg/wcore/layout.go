@@ -1,13 +1,16 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+//
+// [INPUT]: 读取区块定义与标签页布局状态。
+// [OUTPUT]: 提供初始布局、新标签页布局和布局操作队列。
+// [POS]: 把布局转换为区块和待执行的布局操作。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 package wcore
 
 import (
 	"context"
 	"fmt"
-	"log"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -60,12 +63,12 @@ func GetStarterLayout() PortableLayout {
 	}
 }
 
+// A new tab opens on the launcher, so the user picks what the tab is for instead of always getting a terminal.
 func GetNewTabLayout() PortableLayout {
 	return PortableLayout{
 		{IndexArr: []int{0}, BlockDef: &waveobj.BlockDef{
 			Meta: waveobj.MetaMapType{
-				waveobj.MetaKey_View:       "term",
-				waveobj.MetaKey_Controller: "shell",
+				waveobj.MetaKey_View: "launcher",
 			},
 		}, Focused: true},
 	}
@@ -136,42 +139,6 @@ func ApplyPortableLayout(ctx context.Context, tabId string, layout PortableLayou
 	err := QueueLayoutActionForTab(ctx, tabId, actions...)
 	if err != nil {
 		return fmt.Errorf("unable to queue layout actions for portable layout: %w", err)
-	}
-
-	return nil
-}
-
-func BootstrapStarterLayout(ctx context.Context) error {
-	ctx, cancelFn := context.WithTimeout(ctx, 2*time.Second)
-	defer cancelFn()
-	client, err := wstore.DBGetSingleton[*waveobj.Client](ctx)
-	if err != nil {
-		log.Printf("unable to find client: %v\n", err)
-		return fmt.Errorf("unable to find client: %w", err)
-	}
-
-	if len(client.WindowIds) < 1 {
-		return fmt.Errorf("error bootstrapping layout, no windows exist")
-	}
-
-	windowId := client.WindowIds[0]
-
-	window, err := wstore.DBMustGet[*waveobj.Window](ctx, windowId)
-	if err != nil {
-		return fmt.Errorf("error getting window: %w", err)
-	}
-
-	workspace, err := wstore.DBMustGet[*waveobj.Workspace](ctx, window.WorkspaceId)
-	if err != nil {
-		return fmt.Errorf("error getting workspace: %w", err)
-	}
-
-	tabId := workspace.ActiveTabId
-
-	starterLayout := GetStarterLayout()
-	err = ApplyPortableLayout(ctx, tabId, starterLayout, false)
-	if err != nil {
-		return fmt.Errorf("error applying starter layout: %w", err)
 	}
 
 	return nil

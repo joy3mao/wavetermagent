@@ -12,6 +12,7 @@ import { FocusManager } from "@/app/store/focusManager";
 import { GlobalModel } from "@/app/store/global-model";
 import { globalStore } from "@/app/store/jotaiStore";
 import { getTabModelByTabId, TabModelContext } from "@/app/store/tab-model";
+import { isWebviewGuestFocused } from "@/app/view/webview/webviewfocus";
 import { WaveEnvContext } from "@/app/waveenv/waveenv";
 import { makeWaveEnvImpl } from "@/app/waveenv/waveenvimpl";
 import { Workspace } from "@/app/workspace/workspace";
@@ -237,7 +238,7 @@ const MacOSFirstClickHandler = () => {
         };
         const handleMouseDown = (e: MouseEvent) => {
             const timeDiff = Date.now() - windowFocusTime;
-            if (windowFocusTime != null && timeDiff < 50) {
+            if (windowFocusTime != null && timeDiff < 50 && !isWebviewGuestFocused()) {
                 e.preventDefault();
                 e.stopPropagation();
                 e.stopImmediatePropagation();

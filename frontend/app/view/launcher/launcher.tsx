@@ -1,6 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { withWorkingDir } from "@/app/agentpanel/agent-fileopen";
+import { AgentModel } from "@/app/agentpanel/agent-model";
 import logoUrl from "@/app/asset/logo.svg?url";
 import type { BlockNodeModel } from "@/app/block/blocktypes";
 import { atoms, globalStore, replaceBlock } from "@/app/store/global";
@@ -130,7 +132,8 @@ export class LauncherViewModel implements ViewModel {
 
     async handleWidgetSelect(widget: WidgetConfigType) {
         try {
-            await replaceBlock(this.blockId, widget.blockdef, true);
+            const cwd = AgentModel.getInstance().getWorkingDirForNewBlocks();
+            await replaceBlock(this.blockId, withWorkingDir(widget.blockdef, cwd), true);
         } catch (error) {
             console.error("Error replacing block:", error);
         }

@@ -3,6 +3,7 @@
 
 import { CopyButton } from "@/app/element/copybutton";
 import { IconButton } from "@/app/element/iconbutton";
+import { MermaidDiagram } from "@/app/element/mermaiddiagram";
 import { cn, useAtomValueSafe } from "@/util/util";
 import type { Atom } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -197,12 +198,18 @@ function Collapsible({ title, children, defaultOpen = false }) {
     );
 }
 
+const MermaidLangRe = /\blanguage-mermaid\b/i;
+
 interface WaveStreamdownProps {
     text: string;
     parseIncompleteMarkdown?: boolean;
     className?: string;
     onClickExecute?: (cmd: string) => void;
     codeBlockMaxWidthAtom?: Atom<number>;
+    // local-file integration: inline code that isPathLike and links with an absolute-path href call onOpenPath
+    isPathLike?: (text: string) => boolean;
+    onOpenPath?: (path: string) => void;
+    resolveImageSrc?: (src: string) => string;
 }
 
 export const WaveStreamdown = ({
@@ -211,17 +218,44 @@ export const WaveStreamdown = ({
     className,
     onClickExecute,
     codeBlockMaxWidthAtom,
+    isPathLike,
+    onOpenPath,
+    resolveImageSrc,
 }: WaveStreamdownProps) => {
     const components = useMemo(
         () => ({
-            code: Code,
-            pre: (props: React.HTMLAttributes<HTMLPreElement>) => (
-                <CodeBlock
-                    children={props.children}
-                    onClickExecute={onClickExecute}
-                    codeBlockMaxWidthAtom={codeBlockMaxWidthAtom}
-                />
-            ),
+            code: (props: { className?: string; children: React.ReactNode }) => {
+                const isInline = !/language-/.test(props.className ?? "");
+                const text = isInline && onOpenPath && isPathLike ? extractText(props.children) : null;
+                if (text == null || !isPathLike(text)) {
+                    return <Code {...props} />;
+                }
+                return (
+                    <code
+                        className="text-accent font-mono text-[12px] rounded-sm bg-zinc-800/80 px-1.5 py-0.5 cursor-pointer hover:underline"
+                        onClick={() => onOpenPath(text)}
+                    >
+                        {text}
+                    </code>
+                );
+            },
+            pre: (props: React.HTMLAttributes<HTMLPreElement>) => {
+                const child: any = props.children;
+                if (MermaidLangRe.test(child?.props?.className ?? "")) {
+                    return <MermaidDiagram chart={extractText(child)} />;
+                }
+                return (
+                    <CodeBlock
+                        children={props.children}
+                        onClickExecute={onClickExecute}
+                        codeBlockMaxWidthAtom={codeBlockMaxWidthAtom}
+                    />
+                );
+            },
+            img: (props: React.ImgHTMLAttributes<HTMLImageElement>) => {
+                const src = typeof props.src === "string" && resolveImageSrc ? resolveImageSrc(props.src) : props.src;
+                return <img {...props} src={src} className="max-w-full rounded my-2" />;
+            },
             p: (props: React.HTMLAttributes<HTMLParagraphElement>) => <p {...props} className="text-secondary" />,
             h1: (props: React.HTMLAttributes<HTMLHeadingElement>) => (
                 <h1 {...props} className="text-2xl font-bold text-primary mt-6 mb-3" />
@@ -290,15 +324,27 @@ export const WaveStreamdown = ({
                 );
             },
             summary: () => null, // Don't render summary separately
-            a: (props: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
-                <a {...props} className="text-accent hover:underline" />
-            ),
+            a: (props: React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
+                const isLocal = onOpenPath != null && props.href?.startsWith("/");
+                if (!isLocal) {
+                    return <a {...props} className="text-accent hover:underline" />;
+                }
+                const openLocal = (e: React.MouseEvent) => {
+                    e.preventDefault();
+                    onOpenPath(decodeURI(props.href));
+                };
+                return (
+                    <a href={props.href} onClick={openLocal} className="text-accent hover:underline cursor-pointer">
+                        {props.children}
+                    </a>
+                );
+            },
             strong: (props: React.HTMLAttributes<HTMLElement>) => (
                 <strong {...props} className="font-semibold text-secondary" />
             ),
             em: (props: React.HTMLAttributes<HTMLElement>) => <em {...props} className="italic text-secondary" />,
         }),
-        [onClickExecute, codeBlockMaxWidthAtom]
+        [onClickExecute, codeBlockMaxWidthAtom, isPathLike, onOpenPath, resolveImageSrc]
     );
 
     return (

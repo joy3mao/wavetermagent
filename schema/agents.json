@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AcpAgentConfigType": {
+      "properties": {
+        "display:name": {
+          "type": "string"
+        },
+        "display:order": {
+          "type": "number"
+        },
+        "display:icon": {
+          "type": "string"
+        },
+        "display:iconcolor": {
+          "type": "string",
+          "enum": [
+            "blue",
+            "green",
+            "yellow",
+            "purple",
+            "rose",
+            "cyan",
+            "orange"
+          ],
+          "description": "Icon color for this agent. Leave unset for automatic color assignment"
+        },
+        "display:hidden": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the agent can be selected. Unset means enabled; for the Claude Code and Codex CLIs it means enabled only when the CLI is installed"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "acp",
+            "claude",
+            "codex"
+          ],
+          "description": "acp (default) talks the Agent Client Protocol; claude drives the installed Claude Code CLI over its stream-json protocol; codex drives the installed Codex CLI over its app-server JSON-RPC protocol"
+        },
+        "cmd": {
+          "type": "string"
+        },
+        "cmd:args": {
+          "type": "string",
+          "description": "Arguments separated by spaces"
+        },
+        "cmd:env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "mcpservers": {
+          "items": true,
+          "type": "array",
+          "description": "MCP servers passed to the agent on session creation"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "display:name"
+      ]
+    }
+  },
+  "additionalProperties": {
+    "$ref": "#/$defs/AcpAgentConfigType"
+  },
+  "type": "object"
+}

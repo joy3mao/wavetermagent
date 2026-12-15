@@ -31,6 +31,13 @@ import * as React from "react";
 import { BlockEnv } from "./blockenv";
 import { BlockFrameProps } from "./blocktypes";
 
+const InteractiveHeaderSelector = "button, input, select, textarea, a, .wave-iconbutton, .wave-button";
+
+function handleHeaderMouseDown(e: React.MouseEvent<HTMLDivElement>) {
+    const isInteractive = (e.target as Element).closest(InteractiveHeaderSelector) != null;
+    e.currentTarget.draggable = !isInteractive;
+}
+
 function handleHeaderContextMenu(
     e: React.MouseEvent<HTMLDivElement>,
     blockId: string,
@@ -251,6 +258,7 @@ const BlockFrame_Header = ({
             className={cn("block-frame-default-header", useTermHeader && "!pl-[2px]")}
             data-role="block-header"
             ref={dragHandleRef}
+            onMouseDown={dragHandleRef ? handleHeaderMouseDown : undefined}
             onContextMenu={(e) => handleHeaderContextMenu(e, nodeModel.blockId, viewModel, nodeModel, waveEnv)}
         >
             {!useTermHeader && (

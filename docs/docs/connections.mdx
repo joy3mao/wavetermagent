@@ -30,7 +30,11 @@ Alternatively, if the connection already exists in the dropdown list, you can ei
 
 ## Different Types of Connections
 
-As there are several different types of connections, not all of the types have access to the same features. SSH and WSL connections can always work in terminal widgets, and if `wsh` shell extensions are installed, they can also work in preview widgets and the sysinfo widget.
+SSH and WSL connections work in terminal widgets. Files uses SFTP over the existing SSH connection. WSL file access and the Sysinfo widget use the `wsh` shell extensions.
+
+For SSH, Files uses the same host, port, and authentication as the terminal. The SSH service must provide the `sftp` subsystem. OpenSSH can provide it through `internal-sftp` or `sftp-server`. Files works with SSH connections that have `conn:wshenabled` set to `false` or do not allow Unix socket forwarding.
+
+If Files reports that the SSH service rejected SFTP, check the same connection with the `sftp` command. For example, run `sftp -P 2222 user@example.com`, then `ls`. Use the port and credentials configured in Wave.
 
 ## What are wsh Shell Extensions?
 
@@ -244,7 +248,7 @@ While Wave provides an option disable `wsh` when first connecting to a remote, t
 {
     <... other connections go here ...>,
     "root@wshless" : {
-        "conn:enablewsh": false,
+        "conn:wshenabled": false,
     },
     <... other connections go here ...>
 }
@@ -279,6 +283,6 @@ Wave is capable of injecting `wsh` in the following shells:
 
 If the shell is different than those, it is possible the `wsh` command will not work by default. The easiest way to fix this at the moment is the switch the shell type. This can be done by setting the `conn:shellpath` value with a path to one of the above shells in the `connections.json` file for the connection you are trying to use. Alternatively, you can use the `chsh` command to change the shell in that connection, but this will also take effect outside of wave. Once this is done, restart wave for the changes to take effect.
 
-#### AllowTcpForwarding in sshd
+#### Unix socket forwarding for wsh
 
-Some systems have sshd configured to disable TCP forwarding by default. This can be found on the connection in the `/etc/ssh/sshd_config` file. In that file, search for the line containing `AllowTcpForwarding`. If this is set to `no`, it is likely the reason `wsh` will not work on your connection. In order to get `wsh` working, set the value for `AllowTcpForwarding` to either `yes` or `local` (they both provide different levels of permission but both work in this case). Then, restart the `sshd` service with whichever method your remote machine provides. Once that is done, restart wave, so it can reconnect with this change.
+The `wsh` shell extensions on an SSH connection use remote Unix socket forwarding. If the SSH service rejects the `streamlocal-forward@openssh.com` request, ask the administrator to check the forwarding policy for that connection. In OpenSSH, `AllowStreamLocalForwarding remote` permits this request, while `DisableForwarding yes` disables all forwarding. Files uses SFTP independently of that policy. See the [OpenSSH server configuration manual](https://man.openbsd.org/sshd_config#AllowStreamLocalForwarding).

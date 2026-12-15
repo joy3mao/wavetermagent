@@ -21,14 +21,11 @@ import (
 	"time"
 
 	"github.com/skratchdot/open-golang/open"
-	"github.com/wavetermdev/waveterm/pkg/aiusechat"
-	"github.com/wavetermdev/waveterm/pkg/aiusechat/chatstore"
-	"github.com/wavetermdev/waveterm/pkg/aiusechat/uctypes"
+	"github.com/wavetermdev/waveterm/pkg/acp"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
 	"github.com/wavetermdev/waveterm/pkg/blocklogger"
 	"github.com/wavetermdev/waveterm/pkg/buildercontroller"
-	"github.com/wavetermdev/waveterm/pkg/filebackup"
 	"github.com/wavetermdev/waveterm/pkg/filestore"
 	"github.com/wavetermdev/waveterm/pkg/genconn"
 	"github.com/wavetermdev/waveterm/pkg/jobcontroller"
@@ -409,18 +406,6 @@ func (ws *WshServer) FileJoinCommand(ctx context.Context, paths []string) (*wshr
 	return wshfs.Join(ctx, paths[0], paths[1:]...)
 }
 
-func (ws *WshServer) FileRestoreBackupCommand(ctx context.Context, data wshrpc.CommandFileRestoreBackupData) error {
-	expandedBackupPath, err := wavebase.ExpandHomeDir(data.BackupFilePath)
-	if err != nil {
-		return fmt.Errorf("failed to expand backup file path: %w", err)
-	}
-	expandedRestorePath, err := wavebase.ExpandHomeDir(data.RestoreToFileName)
-	if err != nil {
-		return fmt.Errorf("failed to expand restore file path: %w", err)
-	}
-	return filebackup.RestoreBackup(expandedBackupPath, expandedRestorePath)
-}
-
 func (ws *WshServer) GetTempDirCommand(ctx context.Context, data wshrpc.CommandGetTempDirData) (string, error) {
 	tempDir := os.TempDir()
 	if data.FileName != "" {
@@ -562,12 +547,6 @@ func (ws *WshServer) SetConnectionsConfigCommand(ctx context.Context, data wshrp
 func (ws *WshServer) GetFullConfigCommand(ctx context.Context) (wconfig.FullConfigType, error) {
 	watcher := wconfig.GetWatcher()
 	return watcher.GetFullConfig(), nil
-}
-
-func (ws *WshServer) GetWaveAIModeConfigCommand(ctx context.Context) (wconfig.AIModeConfigUpdate, error) {
-	fullConfig := wconfig.GetWatcher().GetFullConfig()
-	resolvedConfigs := aiusechat.ComputeResolvedAIModeConfigs(fullConfig)
-	return wconfig.AIModeConfigUpdate{Configs: resolvedConfigs}, nil
 }
 
 func (ws *WshServer) ConnStatusCommand(ctx context.Context) ([]wshrpc.ConnStatus, error) {
@@ -1275,64 +1254,6 @@ func (ws WshServer) SendTelemetryCommand(ctx context.Context) error {
 	return wcloud.SendAllTelemetry(wstore.GetClientId())
 }
 
-func (ws *WshServer) WaveAIEnableTelemetryCommand(ctx context.Context) error {
-	// Enable telemetry in config
-	meta := waveobj.MetaMapType{
-		wconfig.ConfigKey_TelemetryEnabled: true,
-	}
-	err := wconfig.SetBaseConfigValue(meta)
-	if err != nil {
-		return fmt.Errorf("error setting telemetry enabled: %w", err)
-	}
-
-	// Record the telemetry event
-	event := telemetrydata.MakeTEvent("waveai:enabletelemetry", telemetrydata.TEventProps{})
-	err = telemetry.RecordTEvent(ctx, event)
-	if err != nil {
-		log.Printf("error recording waveai:enabletelemetry event: %v", err)
-	}
-
-	// Immediately send telemetry to cloud
-	err = wcloud.SendAllTelemetry(wstore.GetClientId())
-	if err != nil {
-		log.Printf("error sending telemetry after enabling: %v", err)
-	}
-
-	return nil
-}
-
-func (ws *WshServer) GetWaveAIChatCommand(ctx context.Context, data wshrpc.CommandGetWaveAIChatData) (*uctypes.UIChat, error) {
-	aiChat := chatstore.DefaultChatStore.Get(data.ChatId)
-	if aiChat == nil {
-		return nil, nil
-	}
-	uiChat, err := aiusechat.ConvertAIChatToUIChat(aiChat)
-	if err != nil {
-		return nil, fmt.Errorf("error converting AI chat to UI chat: %w", err)
-	}
-	return uiChat, nil
-}
-
-func (ws *WshServer) GetWaveAIRateLimitCommand(ctx context.Context) (*uctypes.RateLimitInfo, error) {
-	return aiusechat.GetGlobalRateLimit(), nil
-}
-
-func (ws *WshServer) WaveAIToolApproveCommand(ctx context.Context, data wshrpc.CommandWaveAIToolApproveData) error {
-	return aiusechat.UpdateToolApproval(data.ToolCallId, data.Approval)
-}
-
-func (ws *WshServer) WaveAIGetToolDiffCommand(ctx context.Context, data wshrpc.CommandWaveAIGetToolDiffData) (*wshrpc.CommandWaveAIGetToolDiffRtnData, error) {
-	originalContent, modifiedContent, err := aiusechat.CreateWriteTextFileDiff(ctx, data.ChatId, data.ToolCallId)
-	if err != nil {
-		return nil, err
-	}
-
-	return &wshrpc.CommandWaveAIGetToolDiffRtnData{
-		OriginalContents64: base64.StdEncoding.EncodeToString(originalContent),
-		ModifiedContents64: base64.StdEncoding.EncodeToString(modifiedContent),
-	}, nil
-}
-
 var wshActivityRe = regexp.MustCompile(`^[a-z:#]+$`)
 
 func (ws *WshServer) WshActivityCommand(ctx context.Context, data map[string]int) error {
@@ -1595,4 +1516,142 @@ func (ws *WshServer) JobControllerDetachJobCommand(ctx context.Context, jobId st
 
 func (ws *WshServer) BlockJobStatusCommand(ctx context.Context, blockId string) (*wshrpc.BlockJobStatusData, error) {
 	return jobcontroller.GetBlockJobStatus(ctx, blockId)
+}
+
+func acpAgentStatus(agentConfig wconfig.AcpAgentConfigType) wshrpc.AcpAgentStatus {
+	installed := acp.CommandExists(wavebase.ExpandHomeDirSafe(acp.AgentCommand(agentConfig.Type, agentConfig.Command)))
+	return wshrpc.AcpAgentStatus{
+		Installed: installed,
+		Enabled:   acp.AgentEnabled(agentConfig.Type, agentConfig.Enabled, installed),
+	}
+}
+
+func (ws *WshServer) AcpAgentStatusCommand(ctx context.Context) (map[string]wshrpc.AcpAgentStatus, error) {
+	fullConfig := wconfig.GetWatcher().GetFullConfig()
+	rtn := make(map[string]wshrpc.AcpAgentStatus, len(fullConfig.AcpAgents))
+	for agentId, agentConfig := range fullConfig.AcpAgents {
+		rtn[agentId] = acpAgentStatus(agentConfig)
+	}
+	return rtn, nil
+}
+
+func (ws *WshServer) AcpConnectCommand(ctx context.Context, data wshrpc.CommandAcpConnectData) (*wshrpc.CommandAcpConnectRtnData, error) {
+	fullConfig := wconfig.GetWatcher().GetFullConfig()
+	agentConfig, ok := fullConfig.AcpAgents[data.AgentId]
+	if !ok {
+		return nil, fmt.Errorf("acp agent not configured: %q", data.AgentId)
+	}
+	if !acpAgentStatus(agentConfig).Enabled {
+		return nil, fmt.Errorf("agent %q is disabled; enable it in Settings → Agents", data.AgentId)
+	}
+	command := acp.AgentCommand(agentConfig.Type, agentConfig.Command)
+	if command == "" {
+		return nil, fmt.Errorf("acp agent %q has no cmd", data.AgentId)
+	}
+	cmdPath, err := wavebase.ExpandHomeDir(command)
+	if err != nil {
+		return nil, fmt.Errorf("acp agent %q cmd: %w", data.AgentId, err)
+	}
+	var validateOwner func(context.Context) error
+	tabId, tabOwned := strings.CutPrefix(wshutil.GetRpcSourceFromContext(ctx), "tab:")
+	if tabOwned {
+		validateOwner = func(ctx context.Context) error {
+			_, err := wstore.DBMustGet[*waveobj.Tab](ctx, tabId)
+			return err
+		}
+	} else {
+		tabId = ""
+	}
+	conn, err := acp.GetManager().Connect(ctx, acp.AgentLaunchSpec{
+		ValidateOwner: validateOwner,
+		TabId:         tabId,
+		AgentId:       data.AgentId,
+		Kind:          agentConfig.Type,
+		Command:       cmdPath,
+		Args:          strings.Fields(agentConfig.Args),
+		Env:           agentConfig.Env,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &wshrpc.CommandAcpConnectRtnData{
+		ConnId:            conn.ConnId,
+		AgentCapabilities: conn.Capabilities(),
+		AgentInfo:         conn.AgentInfo(),
+		AuthMethods:       conn.AuthMethods(),
+	}, nil
+}
+
+func (ws *WshServer) AcpDisconnectCommand(ctx context.Context, connId string) error {
+	conn, err := acp.GetManager().GetConn(connId)
+	if err != nil {
+		return nil
+	}
+	conn.CloseAndWait()
+	return nil
+}
+
+func (ws *WshServer) AcpCallCommand(ctx context.Context, data wshrpc.CommandAcpCallData) (any, error) {
+	conn, err := acp.GetManager().GetConn(data.ConnId)
+	if err != nil {
+		return nil, err
+	}
+	params := data.Params
+	if params == nil {
+		params = map[string]any{}
+	}
+	var result any
+	if err := conn.Call(ctx, data.Method, params, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// A prompt turn outlives any sane RPC timeout, so the turn runs detached and its
+// stop reason arrives as a prompt_done event.
+func (ws *WshServer) AcpPromptCommand(ctx context.Context, data wshrpc.CommandAcpPromptData) error {
+	conn, err := acp.GetManager().GetConn(data.ConnId)
+	if err != nil {
+		return err
+	}
+	go func() {
+		defer func() {
+			panichandler.PanicHandler("AcpPromptCommand", recover())
+		}()
+		var rsp acp.SessionPromptResponse
+		params := map[string]any{"sessionId": data.SessionId, "prompt": data.Prompt}
+		err := conn.Call(context.Background(), acp.MethodSessionPrompt, params, &rsp)
+		if err != nil {
+			acp.PublishPromptDone(data.ConnId, data.SessionId, "", err.Error())
+			return
+		}
+		acp.PublishPromptDone(data.ConnId, data.SessionId, rsp.StopReason, "")
+	}()
+	return nil
+}
+
+func (ws *WshServer) AcpCancelCommand(ctx context.Context, data wshrpc.CommandAcpSessionData) error {
+	conn, err := acp.GetManager().GetConn(data.ConnId)
+	if err != nil {
+		return err
+	}
+	// ACP requires pending permission requests to resolve as cancelled when the turn is cancelled.
+	conn.CancelSessionRequests(data.SessionId)
+	return conn.Notify(acp.MethodSessionCancel, acp.SessionCancelParams{SessionId: data.SessionId})
+}
+
+func (ws *WshServer) AcpRespondCommand(ctx context.Context, data wshrpc.CommandAcpRespondData) error {
+	conn, err := acp.GetManager().GetConn(data.ConnId)
+	if err != nil {
+		return err
+	}
+	return conn.RespondRequest(data.RequestId, data.Result)
+}
+
+func (ws *WshServer) AcpTerminalOutputCommand(ctx context.Context, data wshrpc.CommandAcpTerminalData) (*acp.TerminalOutputResponse, error) {
+	conn, err := acp.GetManager().GetConn(data.ConnId)
+	if err != nil {
+		return nil, err
+	}
+	return conn.TerminalOutput(data.TerminalId)
 }

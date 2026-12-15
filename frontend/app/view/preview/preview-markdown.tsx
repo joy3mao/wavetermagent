@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 读取 Files 模型中的文件内容、路径和字体设置。
+// [OUTPUT]: 提供 MarkdownPreview 文件预览。
+// [POS]: 复用 Markdown 渲染器，在文件正文中设置表格网格线。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { globalStore } from "@/app/store/jotaiStore";
 import { Markdown } from "@/element/markdown";
 import { getOverrideConfigAtom } from "@/store/global";
@@ -35,7 +40,7 @@ function MarkdownPreview({ model }: SpecializedViewProps) {
                 resolveOpts={resolveOpts}
                 fontSizeOverride={fontSizeOverride}
                 fixedFontSizeOverride={fixedFontSizeOverride}
-                contentClassName="pt-[5px] pr-[15px] pb-[10px] pl-[15px]"
+                contentClassName="pt-[5px] pr-[15px] pb-[10px] pl-[15px] [&_table]:border-collapse [&_:is(th,td)]:border [&_:is(th,td)]:border-secondary/50 [&_:is(th,td)]:px-2 [&_:is(th,td)]:py-1"
             />
         </div>
     );

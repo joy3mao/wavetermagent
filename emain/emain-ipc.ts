@@ -23,6 +23,7 @@ import { createBuilderWindow, getAllBuilderWindows, getBuilderWindowByWebContent
 import { callWithOriginalXdgCurrentDesktopAsync, unamePlatform } from "./emain-platform";
 import { getWaveTabViewByWebContentsId } from "./emain-tabview";
 import { handleCtrlShiftState } from "./emain-util";
+import { registerVoiceIpc } from "./emain-voice";
 import { getWaveVersion } from "./emain-wavesrv";
 import { createNewWaveWindow, getWaveWindowByWebContentsId } from "./emain-window";
 import { ElectronWshClient } from "./emain-wsh";
@@ -193,6 +194,7 @@ function saveImageFileWithNativeDialog(
 }
 
 export function initIpcHandlers() {
+    registerVoiceIpc();
     electron.ipcMain.on("open-external", (event, url) => {
         if (url && typeof url === "string") {
             fireAndForget(() =>

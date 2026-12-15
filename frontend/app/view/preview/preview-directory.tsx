@@ -33,15 +33,16 @@ import "./directorypreview.scss";
 import { EntryManagerOverlay, EntryManagerOverlayProps, EntryManagerType } from "./entry-manager";
 import {
     cleanMimetype,
+    copyWithOverwritePrompt,
     getBestUnit,
     getLastModifiedTime,
     getSortIcon,
-    handleFileDelete,
+    handleFilesDelete,
     handleRename,
     isIconValid,
     makeDirectoryDefaultMenuItems,
-    mergeError,
-    overwriteError,
+    makePasteMenuItem,
+    setFilesClipboard,
 } from "./preview-directory-utils";
 import { type PreviewModel } from "./preview-model";
 import type { PreviewEnv } from "./previewenv";
@@ -94,6 +95,8 @@ interface DirectoryTableProps {
     entryManagerOverlayPropsAtom: PrimitiveAtom<EntryManagerOverlayProps>;
     newFile: () => void;
     newDirectory: () => void;
+    selectedPaths: Set<string>;
+    onRowClick: (e: React.MouseEvent, path: string) => void;
 }
 
 const columnHelper = createColumnHelper<FileInfo>();
@@ -110,6 +113,8 @@ function DirectoryTable({
     entryManagerOverlayPropsAtom,
     newFile,
     newDirectory,
+    selectedPaths,
+    onRowClick,
 }: DirectoryTableProps) {
     const env = useWaveEnv<PreviewEnv>();
     const fullConfig = useAtomValue(env.atoms.fullConfigAtom);
@@ -292,6 +297,8 @@ function DirectoryTable({
                 setSelectedPath={setSelectedPath}
                 setRefreshVersion={setRefreshVersion}
                 osRef={osRef.current}
+                selectedPaths={selectedPaths}
+                onRowClick={onRowClick}
             />
         </OverlayScrollbarsComponent>
     );
@@ -309,6 +316,8 @@ interface TableBodyProps {
     setSelectedPath: (_: string) => void;
     setRefreshVersion: React.Dispatch<React.SetStateAction<number>>;
     osRef: OverlayScrollbarsComponentRef;
+    selectedPaths: Set<string>;
+    onRowClick: (e: React.MouseEvent, path: string) => void;
 }
 
 function TableBody({
@@ -321,6 +330,8 @@ function TableBody({
     setSearch,
     setRefreshVersion,
     osRef,
+    selectedPaths,
+    onRowClick,
 }: TableBodyProps) {
     const searchActive = useAtomValue(model.directorySearchActive);
     const dummyLineRef = useRef<HTMLDivElement>(null);
@@ -368,6 +379,19 @@ function TableBody({
                 return;
             }
             const fileName = finfo.path.split("/").pop();
+            // Right-clicking inside a multiple selection acts on the whole selection; a file
+            // outside it is treated on its own, exactly as before.
+            const inSelection = selectedPaths.has(finfo.path);
+            const selectedInfos = inSelection
+                ? table
+                      .getRowModel()
+                      .flatRows.map((row) => row.original)
+                      .filter((info) => selectedPaths.has(info.path) && info.name !== "..")
+                : [finfo];
+            const multi = selectedInfos.length > 1;
+            const actionInfos = multi ? selectedInfos : [finfo];
+            // A folder can be moved but not copied here; several files can be copied as a group.
+            const copyEnabled = !actionInfos.some((info) => info.isdir);
             const menu: ContextMenuItem[] = [
                 {
                     label: "New File",
@@ -383,10 +407,25 @@ function TableBody({
                 },
                 {
                     label: "Rename",
+                    enabled: !multi,
                     click: () => {
                         table.options.meta.updateName(finfo.path, finfo.isdir);
                     },
                 },
+                {
+                    type: "separator",
+                },
+                {
+                    label: multi ? `Copy ${actionInfos.length} Items` : "Copy",
+                    // the backend copies single files only; a folder can still be moved
+                    enabled: copyEnabled,
+                    click: () => setFilesClipboard(model, actionInfos, "copy"),
+                },
+                {
+                    label: multi ? `Move ${actionInfos.length} Items` : "Move",
+                    click: () => setFilesClipboard(model, actionInfos, "move"),
+                },
+                makePasteMenuItem(model, await globalStore.get(model.statFilePath), setErrorMsg),
                 {
                     type: "separator",
                 },
@@ -420,13 +459,18 @@ function TableBody({
                     type: "separator",
                 },
                 {
-                    label: "Delete",
-                    click: () => handleFileDelete(model, finfo.path, false, setErrorMsg),
+                    label: multi ? `Delete ${actionInfos.length} Items` : "Delete",
+                    click: () =>
+                        handleFilesDelete(
+                            model,
+                            actionInfos.map((info) => info.path),
+                            setErrorMsg
+                        ),
                 }
             );
             ContextMenuModel.getInstance().showContextMenu(menu, e);
         },
-        [setRefreshVersion, conn]
+        [setRefreshVersion, conn, selectedPaths]
     );
 
     const allRows = table.getRowModel().flatRows;
@@ -468,6 +512,8 @@ function TableBody({
                         setSearch={setSearch}
                         idx={0}
                         handleFileContextMenu={handleFileContextMenu}
+                        selectedPaths={selectedPaths}
+                        onRowClick={onRowClick}
                         key="dotdot"
                     />
                 )}
@@ -480,6 +526,8 @@ function TableBody({
                         setSearch={setSearch}
                         idx={dotdotRow ? idx + 1 : idx}
                         handleFileContextMenu={handleFileContextMenu}
+                        selectedPaths={selectedPaths}
+                        onRowClick={onRowClick}
                         key={idx}
                     />
                 ))}
@@ -496,9 +544,21 @@ type TableRowProps = {
     setSearch: (_: string) => void;
     idx: number;
     handleFileContextMenu: (e: any, finfo: FileInfo) => Promise<void>;
+    selectedPaths: Set<string>;
+    onRowClick: (e: React.MouseEvent, path: string) => void;
 };
 
-function TableRow({ model, row, focusIndex, setFocusIndex, setSearch, idx, handleFileContextMenu }: TableRowProps) {
+function TableRow({
+    model,
+    row,
+    focusIndex,
+    setFocusIndex,
+    setSearch,
+    idx,
+    handleFileContextMenu,
+    selectedPaths,
+    onRowClick,
+}: TableRowProps) {
     const dirPath = useAtomValue(model.statFilePath);
     const connection = useAtomValue(model.connection);
 
@@ -524,9 +584,14 @@ function TableRow({ model, row, focusIndex, setFocusIndex, setSearch, idx, handl
         [drag]
     );
 
+    const rowPath = row.getValue("path") as string;
+    const isDotDot = row.getValue("name") === "..";
     return (
         <div
-            className={clsx("dir-table-body-row", { focused: focusIndex === idx })}
+            className={clsx("dir-table-body-row", {
+                focused: focusIndex === idx,
+                selected: !isDotDot && selectedPaths.has(rowPath),
+            })}
             data-rowindex={idx}
             onDoubleClick={() => {
                 const newFileName = row.getValue("path") as string;
@@ -535,6 +600,13 @@ function TableRow({ model, row, focusIndex, setFocusIndex, setSearch, idx, handl
                 globalStore.set(model.directorySearchActive, false);
             }}
             onClick={() => setFocusIndex(idx)}
+            onMouseDown={(e) => {
+                // Selection is handled on mousedown: react-dnd's drag grab consumes the later
+                // click for Cmd/Ctrl clicks, which made multiple selection never stick.
+                if (e.button === 0 && !isDotDot) {
+                    onRowClick(e, rowPath);
+                }
+            }}
             onContextMenu={(e) => handleFileContextMenu(e, row.original)}
             ref={dragRef}
         >
@@ -553,7 +625,8 @@ function TableRow({ model, row, focusIndex, setFocusIndex, setSearch, idx, handl
 
 const MemoizedTableBody = React.memo(
     TableBody,
-    (prev, next) => prev.table.options.data == next.table.options.data
+    (prev, next) =>
+        prev.table.options.data == next.table.options.data && prev.selectedPaths === next.selectedPaths
 ) as typeof TableBody;
 
 interface DirectoryPreviewProps {
@@ -567,6 +640,8 @@ function DirectoryPreview({ model }: DirectoryPreviewProps) {
     const [unfilteredData, setUnfilteredData] = useState<FileInfo[]>([]);
     const showHiddenFiles = useAtomValue(model.showHiddenFiles);
     const [selectedPath, setSelectedPath] = useState("");
+    // Multiple selection drives the batch copy/move/delete actions; Cmd/Ctrl toggles a row.
+    const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
     const [refreshVersion, setRefreshVersion] = useAtom(model.refreshVersion);
     const conn = useAtomValue(model.connection);
     const blockData = useAtomValue(model.blockAtom);
@@ -630,6 +705,40 @@ function DirectoryPreview({ model }: DirectoryPreviewProps) {
             }) ?? [],
         [unfilteredData, showHiddenFiles, searchText]
     );
+
+    // Plain click selects a single row; Cmd (macOS) / Ctrl (Windows/Linux) toggles a row in the
+    // selection so several files can be picked one by one.
+    const onRowClick = useCallback((e: React.MouseEvent, path: string) => {
+        const multi = e.metaKey || e.ctrlKey;
+        if (multi) {
+            e.preventDefault();
+        }
+        setSelectedPaths((prev) => {
+            if (multi) {
+                const next = new Set(prev);
+                if (next.has(path)) {
+                    next.delete(path);
+                } else {
+                    next.add(path);
+                }
+                return next;
+            }
+            // clicking the only selected row again clears the selection
+            if (prev.size === 1 && prev.has(path)) {
+                return new Set();
+            }
+            return new Set([path]);
+        });
+    }, []);
+
+    // A new directory listing or search invalidates paths that no longer exist in view.
+    useEffect(() => {
+        setSelectedPaths((prev) => {
+            const visible = new Set(filteredData.map((info) => info.path));
+            const next = new Set([...prev].filter((path) => visible.has(path)));
+            return next.size === prev.size ? prev : next;
+        });
+    }, [filteredData]);
 
     useEffect(() => {
         model.directoryKeyDownHandler = (waveEvent: WaveKeyboardEvent): boolean => {
@@ -712,48 +821,8 @@ function DirectoryPreview({ model }: DirectoryPreviewProps) {
     });
 
     const handleDropCopy = useCallback(
-        async (data: CommandFileCopyData, isDir: boolean) => {
-            try {
-                await env.rpc.FileCopyCommand(TabRpcClient, data, { timeout: data.opts.timeout });
-            } catch (e) {
-                console.warn("Copy failed:", e);
-                const copyError = `${e}`;
-                const allowRetry = copyError.includes(overwriteError) || copyError.includes(mergeError);
-                let errorMsg: ErrorMsg;
-                if (allowRetry) {
-                    errorMsg = {
-                        status: "Confirm Overwrite File(s)",
-                        text: "This copy operation will overwrite an existing file. Would you like to continue?",
-                        level: "warning",
-                        buttons: [
-                            {
-                                text: "Delete Then Copy",
-                                onClick: async () => {
-                                    data.opts.overwrite = true;
-                                    await handleDropCopy(data, isDir);
-                                },
-                            },
-                            {
-                                text: "Sync",
-                                onClick: async () => {
-                                    data.opts.merge = true;
-                                    await handleDropCopy(data, isDir);
-                                },
-                            },
-                        ],
-                    };
-                } else {
-                    errorMsg = {
-                        status: "Copy Failed",
-                        text: copyError,
-                        level: "error",
-                    };
-                }
-                setErrorMsg(errorMsg);
-            }
-            model.refreshCallback();
-        },
-        [model.refreshCallback]
+        (data: CommandFileCopyData) => copyWithOverwritePrompt(model, data, setErrorMsg),
+        [model, setErrorMsg]
     );
 
     const [, drop] = useDrop(
@@ -780,7 +849,7 @@ function DirectoryPreview({ model }: DirectoryPreviewProps) {
                         desturi,
                         opts,
                     };
-                    await handleDropCopy(data, draggedFile.isDir);
+                    await handleDropCopy(data);
                 }
             },
             // TODO: mabe add a hover option?
@@ -854,6 +923,10 @@ function DirectoryPreview({ model }: DirectoryPreviewProps) {
                 {
                     type: "separator",
                 },
+                makePasteMenuItem(model, dirPath, setErrorMsg),
+                {
+                    type: "separator",
+                },
             ];
             addOpenMenuItems(menu, conn, finfo);
 
@@ -874,8 +947,23 @@ function DirectoryPreview({ model }: DirectoryPreviewProps) {
                     }
                 }}
                 {...getReferenceProps()}
+                onContextMenuCapture={(e) => {
+                    // macOS also emits contextmenu for Ctrl + primary click, which selects a row here.
+                    if (e.button === 0 && e.ctrlKey) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                    }
+                }}
                 onContextMenu={(e) => handleFileContextMenu(e)}
-                onClick={() => setEntryManagerProps(undefined)}
+                onClick={(e) => {
+                    setEntryManagerProps(undefined);
+                    // Clicking the empty area (not a row) clears the selection; row clicks bubble
+                    // through here too, so only clear when the target is not inside a row.
+                    const target = e.target as HTMLElement;
+                    if (!target.closest(".dir-table-body-row")) {
+                        setSelectedPaths(new Set());
+                    }
+                }}
             >
                 <DirectoryTable
                     model={model}
@@ -889,6 +977,8 @@ function DirectoryPreview({ model }: DirectoryPreviewProps) {
                     entryManagerOverlayPropsAtom={entryManagerPropsAtom}
                     newFile={newFile}
                     newDirectory={newDirectory}
+                    selectedPaths={selectedPaths}
+                    onRowClick={onRowClick}
                 />
             </div>
             {entryManagerProps && (

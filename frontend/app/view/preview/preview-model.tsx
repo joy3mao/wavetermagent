@@ -1,6 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 读取文件元数据、远端连接状态和文件 RPC。
+// [OUTPUT]: 提供 Files 区块的导航、内容和错误状态。
+// [POS]: 允许 Files 选择无 wsh 的 SSH 连接。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { BlockNodeModel } from "@/app/block/blocktypes";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -188,7 +193,7 @@ export class PreviewModel implements ViewModel {
         this.manageConnection = atom(true);
         this.blockAtom = this.env.wos.getWaveObjectAtom<Block>(`block:${blockId}`);
         this.markdownShowToc = atom(false);
-        this.filterOutNowsh = atom(true);
+        this.filterOutNowsh = atom(false);
         this.monacoRef = createRef();
         this.connectionError = atom("");
         this.errorMsgAtom = atom(null) as PrimitiveAtom<ErrorMsg | null>;

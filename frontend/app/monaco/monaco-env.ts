@@ -8,6 +8,7 @@ import "monaco-editor/esm/vs/language/json/monaco.contribution";
 import "monaco-editor/esm/vs/language/typescript/monaco.contribution";
 import { configureMonacoYaml } from "monaco-yaml";
 
+import { PythonLanguage } from "@/app/monaco/pythonlang";
 import { MonacoSchemas } from "@/app/monaco/schemaendpoints";
 import editorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
 import cssWorker from "monaco-editor/esm/vs/language/css/css.worker?worker";
@@ -64,6 +65,8 @@ export function loadMonaco() {
             focusBorder: "#00000000",
         },
     });
+    // A later factory replaces the built-in one, whose f-string rules desync triple-quote pairing.
+    monaco.languages.registerTokensProviderFactory("python", { create: async () => PythonLanguage });
     configureMonacoYaml(monaco, {
         validate: true,
         schemas: [],

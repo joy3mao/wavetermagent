@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 依赖 Electron、Wave 后端与主进程服务。
+// [OUTPUT]: 启动应用窗口、IPC、本地资源准备与 CDP 桥接。
+// [POS]: 编排主进程生命周期。启动时在后台准备内置语音模型。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { RpcApi } from "@/app/store/wshclientapi";
 import * as electron from "electron";
 import { focusedBuilderWindow, getAllBuilderWindows } from "emain/emain-builder";
@@ -10,6 +15,7 @@ import * as services from "../frontend/app/store/services";
 import { initElectronWshrpc, shutdownWshrpc } from "../frontend/app/store/wshrpcutil-base";
 import { fireAndForget, sleep } from "../frontend/util/util";
 import { AuthKey, configureAuthKeyRequestInjection } from "./authkey";
+import { initBrowserSettings } from "./browser-settings";
 import {
     getActivityState,
     getAndClearTermCommandsDurable,
@@ -40,6 +46,7 @@ import {
     unamePlatform,
 } from "./emain-platform";
 import { ensureHotSpareTab, setMaxTabCacheSize } from "./emain-tabview";
+import { prepareVoiceModel } from "./emain-voice";
 import { getIsWaveSrvDead, getWaveSrvProc, getWaveSrvReady, runWaveSrv } from "./emain-wavesrv";
 import {
     createBrowserWindow,
@@ -400,6 +407,7 @@ async function appMain() {
     await electronApp.whenReady();
     configureAuthKeyRequestInjection(electron.session.defaultSession);
     initIpcHandlers();
+    void prepareVoiceModel().catch((error) => console.log("error preparing voice model", error));
 
     await sleep(10); // wait a bit for wavesrv to be ready
     try {
@@ -410,6 +418,7 @@ async function appMain() {
         console.log("error initializing wshrpc", e);
     }
     const fullConfig = await RpcApi.GetFullConfigCommand(ElectronWshClient);
+    await initBrowserSettings(fullConfig?.settings);
     checkIfRunningUnderARM64Translation(fullConfig);
     if (fullConfig?.settings?.["app:confirmquit"] != null) {
         confirmQuit = fullConfig.settings["app:confirmquit"];

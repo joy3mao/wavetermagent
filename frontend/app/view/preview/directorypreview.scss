@@ -141,11 +141,36 @@
                         }
                     }
 
-                    &:nth-child(odd):not(.focused):not(:focus) {
+                    // multi-select membership (cmd/ctrl/shift click). An accent bar on the left plus a
+                    // stronger fill makes a selected group readable at a glance, while the focused row
+                    // keeps its deeper background so the keyboard cursor stays distinct.
+                    &.selected {
+                        box-shadow: inset 2px 0 0 var(--accent-color);
+                    }
+
+                    &.selected:not(.focused) {
+                        background-color: rgb(from var(--accent-color) r g b / 0.35);
+                        color: var(--main-text-color);
+
+                        .dir-table-body-cell {
+                            .dir-table-lastmod,
+                            .dir-table-modestr,
+                            .dir-table-size,
+                            .dir-table-type {
+                                color: var(--main-text-color);
+                            }
+                        }
+                    }
+
+                    &.selected:not(.focused):hover {
+                        background-color: rgb(from var(--accent-color) r g b / 0.45);
+                    }
+
+                    &:nth-child(odd):not(.focused):not(.selected):not(:focus) {
                         background-color: rgba(255, 255, 255, 0.06);
                     }
 
-                    &:hover:not(:focus):not(.focused) {
+                    &:hover:not(:focus):not(.focused):not(.selected) {
                         background-color: var(--highlight-bg-color);
                     }
 

@@ -73,6 +73,14 @@ contextBridge.exposeInMainWorld("api", {
     getPathForFile: (file: File): string => webUtils.getPathForFile(file),
     saveTextFile: (fileName: string, content: string) => ipcRenderer.invoke("save-text-file", fileName, content),
     setIsActive: () => ipcRenderer.invoke("set-is-active"),
+    transcribeVoice: (id: string, pcm: ArrayBuffer) => ipcRenderer.invoke("voice:transcribe", id, pcm),
+    cancelVoice: (id: string) => ipcRenderer.invoke("voice:cancel", id),
+    onVoicePhase: (callback: (id: string, phase: "preparing" | "transcribing") => void) => {
+        const listener = (_event: Electron.IpcRendererEvent, id: string, phase: "preparing" | "transcribing") =>
+            callback(id, phase);
+        ipcRenderer.on("voice:phase", listener);
+        return () => ipcRenderer.removeListener("voice:phase", listener);
+    },
 });
 
 // Custom event for "new-window"

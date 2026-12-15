@@ -15,7 +15,7 @@ import clsx from "clsx";
 import { Atom } from "jotai";
 import { OverlayScrollbarsComponent, OverlayScrollbarsComponentRef } from "overlayscrollbars-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown, { Components } from "react-markdown";
+import ReactMarkdown, { Components, defaultUrlTransform } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
@@ -38,6 +38,13 @@ const initializeMermaid = async () => {
     }
 };
 
+const urlTransform = (url: string) => {
+    if (url.startsWith("data:image/")) {
+        return url;
+    }
+    return defaultUrlTransform(url);
+};
+
 const Link = ({
     setFocusedHeading,
     props,
@@ -47,6 +54,9 @@ const Link = ({
 }) => {
     const onClick = (e: React.MouseEvent) => {
         e.preventDefault();
+        if (props.href == null) {
+            return;
+        }
         if (props.href.startsWith("#")) {
             setFocusedHeading(props.href);
         } else {
@@ -252,6 +262,12 @@ const MarkdownImg = ({
     const [resolving, setResolving] = useState<boolean>(true);
 
     useEffect(() => {
+        if (props.src == null) {
+            setResolving(false);
+            setResolvedSrc(null);
+            setResolvedStr(null);
+            return;
+        }
         if (props.src.startsWith("data:image/")) {
             setResolving(false);
             setResolvedSrc(props.src);
@@ -420,6 +436,10 @@ const Markdown = ({
             () =>
                 rehypeSanitize({
                     ...defaultSchema,
+                    protocols: {
+                        ...defaultSchema.protocols,
+                        src: [...(defaultSchema.protocols?.src || []), "data"],
+                    },
                     attributes: {
                         ...defaultSchema.attributes,
                         span: [
@@ -464,6 +484,7 @@ const Markdown = ({
                     remarkPlugins={remarkPlugins}
                     rehypePlugins={rehypePlugins}
                     components={markdownComponents}
+                    urlTransform={urlTransform}
                 >
                     {transformedText}
                 </ReactMarkdown>
@@ -478,6 +499,7 @@ const Markdown = ({
                     remarkPlugins={remarkPlugins}
                     rehypePlugins={rehypePlugins}
                     components={markdownComponents}
+                    urlTransform={urlTransform}
                 >
                     {transformedText}
                 </ReactMarkdown>

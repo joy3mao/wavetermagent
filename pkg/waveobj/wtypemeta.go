@@ -76,9 +76,6 @@ type MetaTSType struct {
 	AiMaxTokens  float64 `json:"ai:maxtokens,omitempty"`
 	AiTimeoutMs  float64 `json:"ai:timeoutms,omitempty"`
 
-	AiFileDiffChatId     string `json:"aifilediff:chatid,omitempty"`
-	AiFileDiffToolCallId string `json:"aifilediff:toolcallid,omitempty"`
-
 	EditorClear               bool    `json:"editor:*,omitempty"`
 	EditorMinimapEnabled      bool    `json:"editor:minimapenabled,omitempty"`
 	EditorStickyScrollEnabled bool    `json:"editor:stickyscrollenabled,omitempty"`
@@ -102,15 +99,12 @@ type MetaTSType struct {
 	BgActiveBorderColor string  `json:"bg:activebordercolor,omitempty"` // frame:activebordercolor
 
 	// for workspace
-	LayoutVTabBarWidth      int  `json:"layout:vtabbarwidth,omitempty"`
-	LayoutWidgetsVisible    *bool `json:"layout:widgetsvisible,omitempty"`
+	LayoutVTabBarWidth   int   `json:"layout:vtabbarwidth,omitempty"`
+	LayoutWidgetsVisible *bool `json:"layout:widgetsvisible,omitempty"`
 
 	// for tabs+waveai
-	WaveAiPanelOpen     bool   `json:"waveai:panelopen,omitempty"`
-	WaveAiPanelWidth    int    `json:"waveai:panelwidth,omitempty"`
-	WaveAiModel         string `json:"waveai:model,omitempty"`
-	WaveAiChatId        string `json:"waveai:chatid,omitempty"`
-	WaveAiWidgetContext *bool  `json:"waveai:widgetcontext,omitempty"` // default is true
+	WaveAiPanelOpen  bool `json:"waveai:panelopen,omitempty"`
+	WaveAiPanelWidth int  `json:"waveai:panelwidth,omitempty"`
 
 	TermClear               bool     `json:"term:*,omitempty"`
 	TermFontSize            int      `json:"term:fontsize,omitempty"`

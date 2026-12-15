@@ -95,10 +95,7 @@
         "ai:fixedfontsize": {
           "type": "number"
         },
-        "waveai:showcloudmodes": {
-          "type": "boolean"
-        },
-        "waveai:defaultmode": {
+        "acp:defaultagent": {
           "type": "string"
         },
         "term:*": {
@@ -200,6 +197,38 @@
         },
         "web:defaultsearch": {
           "type": "string"
+        },
+        "web:proxymode": {
+          "type": "string"
+        },
+        "web:proxyserver": {
+          "type": "string"
+        },
+        "web:requestheaders": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "web:responseheaders": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "web:proxybypass": {
+          "type": "string"
+        },
+        "web:proxypacurl": {
+          "type": "string"
+        },
+        "web:cdpenabled": {
+          "type": "boolean"
+        },
+        "web:cdpport": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1024
         },
         "autoupdate:*": {
           "type": "boolean"

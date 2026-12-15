@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 使用 Electron 系统加密和窗口服务响应 Wave 的 RPC。
+// [OUTPUT]: 处理后端发来的 Electron 请求。
+// [POS]: 将加解密失败与钥匙串恢复步骤返回给调用端。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { WindowService } from "@/app/store/services";
 import { RpcResponseHelper, WshClient } from "@/app/store/wshclient";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -9,6 +14,18 @@ import { getResolvedUpdateChannel } from "emain/updater";
 import { unamePlatform } from "./emain-platform";
 import { getWebContentsByBlockId, webGetSelector } from "./emain-web";
 import { createBrowserWindow, getWaveWindowById, getWaveWindowByWorkspaceId } from "./emain-window";
+
+function requireSecretStorage() {
+    if (safeStorage.isEncryptionAvailable()) {
+        return;
+    }
+    if (process.platform === "darwin") {
+        throw new Error(
+            "Wave could not access the macOS Keychain. Unlock the login keychain, then relaunch Wave. If macOS asks for access to Wave Safe Storage, choose Allow or Always Allow."
+        );
+    }
+    throw new Error("encryption is not available");
+}
 
 export class ElectronWshClientType extends WshClient {
     constructor() {
@@ -64,9 +81,7 @@ export class ElectronWshClientType extends WshClient {
         rh: RpcResponseHelper,
         data: CommandElectronEncryptData
     ): Promise<CommandElectronEncryptRtnData> {
-        if (!safeStorage.isEncryptionAvailable()) {
-            throw new Error("encryption is not available");
-        }
+        requireSecretStorage();
         const encrypted = safeStorage.encryptString(data.plaintext);
         const ciphertext = encrypted.toString("base64");
 
@@ -85,9 +100,7 @@ export class ElectronWshClientType extends WshClient {
         rh: RpcResponseHelper,
         data: CommandElectronDecryptData
     ): Promise<CommandElectronDecryptRtnData> {
-        if (!safeStorage.isEncryptionAvailable()) {
-            throw new Error("encryption is not available");
-        }
+        requireSecretStorage();
         const encrypted = Buffer.from(data.ciphertext, "base64");
         const plaintext = safeStorage.decryptString(encrypted);
 

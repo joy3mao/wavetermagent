@@ -1,6 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { withWorkingDir } from "@/app/agentpanel/agent-fileopen";
+import { AgentModel } from "@/app/agentpanel/agent-model";
 import { Tooltip } from "@/app/element/tooltip";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { useWaveEnv, WaveEnv, WaveEnvSubset } from "@/app/waveenv/waveenv";
@@ -56,8 +58,8 @@ type WidgetPropsType = {
 };
 
 async function handleWidgetSelect(widget: WidgetConfigType, env: WidgetsEnv) {
-    const blockDef = widget.blockdef;
-    env.createBlock(blockDef, widget.magnified);
+    const cwd = AgentModel.getInstance().getWorkingDirForNewBlocks();
+    env.createBlock(withWorkingDir(widget.blockdef, cwd), widget.magnified);
 }
 
 const Widget = memo(({ widget, mode, env }: WidgetPropsType) => {

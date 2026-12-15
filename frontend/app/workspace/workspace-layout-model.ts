@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { WaveAIModel } from "@/app/aipanel/waveai-model";
+import { AgentModel } from "@/app/agentpanel/agent-model";
 import { globalStore } from "@/app/store/jotaiStore";
 import { isBuilderWindow } from "@/app/store/windowtype";
 import * as WOS from "@/app/store/wos";
@@ -408,7 +408,7 @@ class WorkspaceLayoutModel {
         if (visible) {
             if (!opts?.nofocus) {
                 this.focusTimeoutRef = setTimeout(() => {
-                    WaveAIModel.getInstance().focusInput();
+                    AgentModel.getInstance().focusInput();
                     this.focusTimeoutRef = null;
                 }, 350);
             }

@@ -80,6 +80,7 @@ export default defineConfig({
             rollupOptions: {
                 input: {
                     index: "emain/emain.ts",
+                    "dictation-worker": "emain/emain-voice-worker.ts",
                 },
             },
             outDir: "dist/main",

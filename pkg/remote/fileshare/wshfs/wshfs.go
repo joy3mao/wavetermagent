@@ -1,6 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 解析文件 URI，选择 SFTP 或已注册的 wsh 文件路由。
+// [OUTPUT]: 提供桌面与 wsh 共用的文件操作。
+// [POS]: 为文件 RPC 保留既有 URI 和响应格式。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package wshfs
 
 import (
@@ -10,6 +15,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/remote/connparse"
@@ -48,6 +54,9 @@ func Read(ctx context.Context, data wshrpc.FileData) (*wshrpc.FileData, error) {
 	conn, err := parseConnection(ctx, data.Info.Path)
 	if err != nil {
 		return nil, err
+	}
+	if useSFTP(conn) {
+		return sftpRead(ctx, conn, data.At)
 	}
 	broker := RpcClient.StreamBroker
 	if broker == nil {
@@ -122,6 +131,9 @@ func ListEntries(ctx context.Context, path string, opts *wshrpc.FileListOpts) ([
 	if err != nil {
 		return nil, err
 	}
+	if useSFTP(conn) {
+		return sftpList(ctx, conn, opts)
+	}
 	var entries []*wshrpc.FileInfo
 	rtnCh := listEntriesStream(conn, opts)
 	for respUnion := range rtnCh {
@@ -140,6 +152,9 @@ func ListEntriesStream(ctx context.Context, path string, opts *wshrpc.FileListOp
 	if err != nil {
 		return wshutil.SendErrCh[wshrpc.CommandRemoteListEntriesRtnData](err)
 	}
+	if useSFTP(conn) {
+		return sftpListStream(ctx, conn, opts)
+	}
 	return listEntriesStream(conn, opts)
 }
 
@@ -153,6 +168,9 @@ func Stat(ctx context.Context, path string) (*wshrpc.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	if useSFTP(conn) {
+		return sftpStat(ctx, conn)
+	}
 	return stat(conn)
 }
 
@@ -161,10 +179,16 @@ func stat(conn *connparse.Connection) (*wshrpc.FileInfo, error) {
 }
 
 func PutFile(ctx context.Context, data wshrpc.FileData) error {
+	if data.Info == nil {
+		return fmt.Errorf("file info is required")
+	}
 	log.Printf("PutFile: %v", data.Info.Path)
 	conn, err := parseConnection(ctx, data.Info.Path)
 	if err != nil {
 		return err
+	}
+	if useSFTP(conn) {
+		return sftpWrite(ctx, conn, data, false)
 	}
 	dataSize := base64.StdEncoding.DecodedLen(len(data.Data64))
 	if dataSize > RemoteFileTransferSizeLimit {
@@ -183,10 +207,16 @@ func PutFile(ctx context.Context, data wshrpc.FileData) error {
 }
 
 func Append(ctx context.Context, data wshrpc.FileData) error {
+	if data.Info == nil {
+		return fmt.Errorf("file info is required")
+	}
 	log.Printf("Append: %v", data.Info.Path)
 	conn, err := parseConnection(ctx, data.Info.Path)
 	if err != nil {
 		return err
+	}
+	if useSFTP(conn) {
+		return sftpWrite(ctx, conn, data, true)
 	}
 	dataSize := base64.StdEncoding.DecodedLen(len(data.Data64))
 	if dataSize > RemoteFileTransferSizeLimit {
@@ -210,6 +240,9 @@ func Mkdir(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	if useSFTP(conn) {
+		return sftpMkdir(ctx, conn)
+	}
 	return wshclient.RemoteMkdirCommand(RpcClient, conn.Path, &wshrpc.RpcOpts{Route: wshutil.MakeConnectionRouteId(conn.Host)})
 }
 
@@ -226,6 +259,9 @@ func Move(ctx context.Context, data wshrpc.CommandFileCopyData) error {
 	destConn, err := parseConnection(ctx, data.DestUri)
 	if err != nil {
 		return fmt.Errorf("error parsing destination connection: %w", err)
+	}
+	if useSFTP(srcConn) || useSFTP(destConn) {
+		return transferSFTP(ctx, srcConn, destConn, opts, true, strings.HasSuffix(data.DestUri, "/"))
 	}
 	if srcConn.Host != destConn.Host {
 		isDir, err := copyInternal(srcConn, destConn, opts)
@@ -251,6 +287,9 @@ func Copy(ctx context.Context, data wshrpc.CommandFileCopyData) error {
 	if err != nil {
 		return fmt.Errorf("error parsing destination connection: %w", err)
 	}
+	if useSFTP(srcConn) || useSFTP(destConn) {
+		return transferSFTP(ctx, srcConn, destConn, opts, false, strings.HasSuffix(data.DestUri, "/"))
+	}
 	_, err = copyInternal(srcConn, destConn, opts)
 	return err
 }
@@ -260,6 +299,9 @@ func Delete(ctx context.Context, data wshrpc.CommandDeleteFileData) error {
 	conn, err := parseConnection(ctx, data.Path)
 	if err != nil {
 		return err
+	}
+	if useSFTP(conn) {
+		return sftpDelete(ctx, conn, data.Recursive)
 	}
 	return delete_(conn, data.Recursive)
 }
@@ -273,6 +315,9 @@ func Join(ctx context.Context, path string, parts ...string) (*wshrpc.FileInfo, 
 	conn, err := parseConnection(ctx, path)
 	if err != nil {
 		return nil, err
+	}
+	if useSFTP(conn) {
+		return sftpStat(ctx, conn, parts...)
 	}
 	return wshclient.RemoteFileJoinCommand(RpcClient, append([]string{conn.Path}, parts...), &wshrpc.RpcOpts{Route: wshutil.MakeConnectionRouteId(conn.Host)})
 }

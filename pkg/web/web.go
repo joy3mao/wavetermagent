@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 接收已认证的 HTTP 请求并打开文件流。
+// [OUTPUT]: 提供支持 Range 的文件预览和下载。
+// [POS]: SSH 文件通过 SFTP 读取。其他连接使用既有文件流。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package web
 
 import (
@@ -20,7 +25,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
-	"github.com/wavetermdev/waveterm/pkg/aiusechat"
 	"github.com/wavetermdev/waveterm/pkg/authkey"
 	"github.com/wavetermdev/waveterm/pkg/filestore"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
@@ -245,6 +249,11 @@ func handleLocalStreamFile(w http.ResponseWriter, r *http.Request, path string, 
 }
 
 func handleStreamFileFromReader(w http.ResponseWriter, r *http.Request, path string, no404 bool) error {
+	file, info, err := wshfs.OpenSFTPFile(r.Context(), path)
+	if err != nil || info != nil {
+		return serveSFTPFile(w, r, path, no404, file, info, err)
+	}
+
 	startTime := time.Now()
 	rangeHeader := r.Header.Get("Range")
 	log.Printf("stream-file path=%q range=%q\n", path, rangeHeader)
@@ -321,6 +330,30 @@ func handleStreamFileFromReader(w http.ResponseWriter, r *http.Request, path str
 	if copyErr != nil && r.Context().Err() == nil {
 		log.Printf("error streaming file %q: %v\n", path, copyErr)
 	}
+	return nil
+}
+
+func serveSFTPFile(w http.ResponseWriter, r *http.Request, path string, no404 bool, file io.ReadSeekCloser, info *wshrpc.FileInfo, err error) error {
+	if err != nil || info.NotFound {
+		if no404 {
+			serveTransparentGIF(w)
+		} else if err != nil {
+			return err
+		} else {
+			http.Error(w, fmt.Sprintf("file not found: %q", path), http.StatusNotFound)
+		}
+		return nil
+	}
+	if info.IsDir {
+		http.Error(w, fmt.Sprintf("cannot stream directory: %q", path), http.StatusBadRequest)
+		return nil
+	}
+	defer file.Close()
+	if info.MimeType != "" {
+		w.Header().Set(ContentTypeHeaderKey, info.MimeType)
+	}
+	http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	http.ServeContent(w, r, info.Name, time.UnixMilli(info.ModTime), file)
 	return nil
 }
 
@@ -451,13 +484,11 @@ func RunWebServer(listener net.Listener) {
 	gr.HandleFunc("/wave/stream-local-file", WebFnWrap(WebFnOpts{AllowCaching: true}, handleStreamLocalFile))
 	gr.HandleFunc("/wave/stream-file", WebFnWrap(WebFnOpts{AllowCaching: true}, handleStreamFile))
 	gr.PathPrefix("/wave/stream-file/").HandlerFunc(WebFnWrap(WebFnOpts{AllowCaching: true}, handleStreamFile))
-	gr.HandleFunc("/api/post-chat-message", WebFnWrap(WebFnOpts{AllowCaching: false}, aiusechat.WaveAIPostMessageHandler))
 
 	// Non-streaming /wave/ routes get timeout protection
 	waveRouter := mux.NewRouter()
 	waveRouter.HandleFunc("/wave/file", WebFnWrap(WebFnOpts{AllowCaching: false}, handleWaveFile))
 	waveRouter.HandleFunc("/wave/service", WebFnWrap(WebFnOpts{JsonErrors: true}, handleService))
-	waveRouter.HandleFunc("/wave/aichat", WebFnWrap(WebFnOpts{JsonErrors: true, AllowCaching: false}, aiusechat.WaveAIGetChatHandler))
 
 	vdomRouter := mux.NewRouter()
 	vdomRouter.HandleFunc("/vdom/{uuid}/{path:.*}", WebFnWrap(WebFnOpts{AllowCaching: true}, handleVDom))

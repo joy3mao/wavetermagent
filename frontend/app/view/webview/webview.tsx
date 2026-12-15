@@ -1,6 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 读取 Web 区块模型及浏览器会话名称。
+// [OUTPUT]: 提供嵌入式 WebView 和导航操作。
+// [POS]: Web 区块共享浏览器会话。各区块按宽度缩放。主框架导航决定整页错误状态。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { BlockNodeModel } from "@/app/block/blocktypes";
 import { Search, useSearch } from "@/app/element/search";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -18,12 +23,15 @@ import { useWaveEnv } from "@/app/waveenv/waveenv";
 import { openLink } from "@/store/global";
 import { adaptFromReactOrNativeKeyEvent, checkKeyPressed } from "@/util/keyutil";
 import { fireAndForget, useAtomValueSafe } from "@/util/util";
+import { WaveWebPartition } from "@/util/webpartition";
 import clsx from "clsx";
 import type { WebviewTag } from "electron";
 import { Atom, PrimitiveAtom, atom, useAtomValue, useSetAtom } from "jotai";
 import { Fragment, createRef, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import "./webview.scss";
 import type { WebViewEnv } from "./webviewenv";
+import { setWebviewGuestFocused } from "./webviewfocus";
+import { watchWebViewZoom } from "./webviewzoom";
 
 // User agent strings for mobile emulation
 const USER_AGENT_IPHONE =
@@ -390,12 +398,12 @@ export class WebViewModel implements ViewModel {
         }
     }
 
-    ensureUrlScheme(url: string, searchTemplate: string) {
+    ensureUrlScheme(url: string, searchTemplate?: string) {
         if (url == null) {
             url = "";
         }
 
-        if (/^(http|https|file):/.test(url)) {
+        if (/^(https?|file|blob):/i.test(url) || /^about:blank(?:[?#].*)?$/i.test(url)) {
             // If the URL starts with http: or https:, return it as is
             return url;
         }
@@ -418,6 +426,7 @@ export class WebViewModel implements ViewModel {
         }
 
         // Otherwise, treat it as a search query
+        if (searchTemplate === undefined) return "about:blank";
         if (searchTemplate == null) {
             return `https://www.google.com/search?q=${encodeURIComponent(url)}`;
         }
@@ -431,7 +440,7 @@ export class WebViewModel implements ViewModel {
     loadUrl(newUrl: string, reason: string) {
         const defaultSearchAtom = this.env.getSettingsKeyAtom("web:defaultsearch");
         const searchTemplate = globalStore.get(defaultSearchAtom);
-        const nextUrl = this.ensureUrlScheme(newUrl, searchTemplate);
+        const nextUrl = this.ensureUrlScheme(newUrl, reason === "enter" ? searchTemplate ?? null : undefined);
         console.log("webview loadUrl", reason, nextUrl, "cur=", this.webviewRef.current.getURL());
         if (!this.webviewRef.current) {
             return;
@@ -453,7 +462,7 @@ export class WebViewModel implements ViewModel {
     loadUrlPromise(newUrl: string, reason: string): Promise<void> {
         const defaultSearchAtom = this.env.getSettingsKeyAtom("web:defaultsearch");
         const searchTemplate = globalStore.get(defaultSearchAtom);
-        const nextUrl = this.ensureUrlScheme(newUrl, searchTemplate);
+        const nextUrl = this.ensureUrlScheme(newUrl, reason === "enter" ? searchTemplate ?? null : undefined);
         console.log("webview loadUrlPromise", reason, nextUrl, "cur=", this.webviewRef.current?.getURL());
 
         if (!this.webviewRef.current) {
@@ -531,6 +540,7 @@ export class WebViewModel implements ViewModel {
         if (ctrlShiftState) {
             return false;
         }
+        setWebviewGuestFocused(true);
         this.webviewRef.current?.focus();
         return true;
     }
@@ -595,11 +605,10 @@ export class WebViewModel implements ViewModel {
         if (factor != null && factor > 5) {
             factor = 5;
         }
-        const domReady = globalStore.get(this.domReady);
-        if (!domReady) {
-            return;
+        if (this.viewType !== "web") {
+            if (!globalStore.get(this.domReady)) return;
+            this.webviewRef.current?.setZoomFactor(factor || 1);
         }
-        this.webviewRef.current?.setZoomFactor(factor || 1);
         this.env.rpc.SetMetaCommand(TabRpcClient, {
             oref: makeORef("block", this.blockId),
             meta: { "web:zoom": factor }, // allow null so we can remove the zoom factor here
@@ -608,10 +617,12 @@ export class WebViewModel implements ViewModel {
 
     getSettingsMenuItems(): ContextMenuItem[] {
         const zoomSubMenu: ContextMenuItem[] = [];
-        let curZoom = 1;
-        if (globalStore.get(this.domReady)) {
-            curZoom = this.webviewRef.current?.getZoomFactor() || 1;
-        }
+        const autoZoomSupported = this.viewType === "web";
+        const curZoom = autoZoomSupported
+            ? (globalStore.get(this.blockAtom)?.meta?.["web:zoom"] ?? null)
+            : globalStore.get(this.domReady)
+              ? this.webviewRef.current?.getZoomFactor() || 1
+              : 1;
         const makeZoomFactorMenuItem = (label: string, factor: number): ContextMenuItem => {
             return {
                 label: label,
@@ -622,12 +633,16 @@ export class WebViewModel implements ViewModel {
                 checked: curZoom == factor,
             };
         };
-        zoomSubMenu.push({
-            label: "Reset",
-            click: () => {
-                this.setZoomFactor(null);
-            },
-        });
+        zoomSubMenu.push(
+            autoZoomSupported
+                ? {
+                      label: "Fit to Width",
+                      type: "checkbox",
+                      checked: curZoom == null,
+                      click: () => this.setZoomFactor(null),
+                  }
+                : { label: "Reset", click: () => this.setZoomFactor(null) }
+        );
         zoomSubMenu.push(makeZoomFactorMenuItem("25%", 0.25));
         zoomSubMenu.push(makeZoomFactorMenuItem("50%", 0.5));
         zoomSubMenu.push(makeZoomFactorMenuItem("70%", 0.7));
@@ -845,17 +860,15 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     const env = useWaveEnv<WebViewEnv>();
     const blockData = useAtomValue(model.blockAtom);
     const defaultUrl = useAtomValue(model.homepageUrl);
-    const defaultSearchAtom = env.getSettingsKeyAtom("web:defaultsearch");
-    const defaultSearch = useAtomValue(defaultSearchAtom);
     let metaUrl = blockData?.meta?.url || defaultUrl || "";
     if (metaUrl) {
-        metaUrl = model.ensureUrlScheme(metaUrl, defaultSearch);
+        metaUrl = model.ensureUrlScheme(metaUrl);
     }
     const metaUrlRef = useRef(metaUrl);
-    const zoomFactor = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:zoom")) || 1;
+    const zoomFactor = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:zoom")) ?? null;
     const partitionOverride = useAtomValueSafe(model.partitionOverride);
     const metaPartition = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:partition"));
-    const webPartition = partitionOverride || metaPartition || undefined;
+    const webPartition = model.viewType === "web" ? WaveWebPartition : partitionOverride || metaPartition || undefined;
     const userAgentType = useAtomValue(model.userAgentType) || "default";
 
     // Determine user agent string based on type
@@ -974,14 +987,20 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
             const wcId = model.webviewRef.current.getWebContentsId?.();
             if (wcId) {
                 setWebContentsId(wcId);
-                if (model.webviewRef.current.getZoomFactor() != zoomFactor) {
-                    model.webviewRef.current.setZoomFactor(zoomFactor);
+                if (model.viewType !== "web" && model.webviewRef.current.getZoomFactor() !== (zoomFactor ?? 1)) {
+                    model.webviewRef.current.setZoomFactor(zoomFactor ?? 1);
                 }
             }
         } catch (e) {
             console.error("Failed to get webcontentsid / setzoomlevel (webview)", e);
         }
     }, [model.webviewRef.current, domReady, zoomFactor]);
+
+    useEffect(() => {
+        const webview = model.webviewRef.current;
+        if (model.viewType !== "web" || !domReady || webview == null) return;
+        return watchWebViewZoom(webview, zoomFactor);
+    }, [model, domReady, zoomFactor]);
 
     // Load a new URL if the block metadata is updated.
     useEffect(() => {
@@ -1020,11 +1039,10 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         if (!webview) {
             return;
         }
-        const navigateListener = (e: any) => {
+        const navigateListener = (e: Electron.DidFrameNavigateEvent | Electron.DidNavigateInPageEvent) => {
+            if (!e.isMainFrame) return;
             setErrorText("");
-            if (e.isMainFrame) {
-                model.handleNavigate(e.url);
-            }
+            model.handleNavigate(e.url);
         };
         const newWindowHandler = (e: any) => {
             e.preventDefault();
@@ -1041,24 +1059,20 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
             model.setIsLoading(false);
             setBgColor();
         };
-        const failLoadHandler = (e: any) => {
-            if (e.errorCode === -3) {
-                console.warn("Suppressed ERR_ABORTED error", e);
-            } else {
-                const errorMessage = `Failed to load ${e.validatedURL}: ${e.errorDescription}`;
-                console.error(errorMessage);
-                setErrorText(errorMessage);
-                if (onFailLoad) {
-                    const curUrl = model.webviewRef.current.getURL();
-                    onFailLoad(curUrl);
-                }
-            }
+        const failLoadHandler = (e: Electron.DidFailLoadEvent) => {
+            if (!e.isMainFrame || e.errorCode === -3) return;
+            const errorMessage = `Failed to load ${e.validatedURL}: ${e.errorDescription}`;
+            console.error(errorMessage);
+            setErrorText(errorMessage);
+            onFailLoad?.(webview.getURL());
         };
         const webviewFocus = () => {
+            setWebviewGuestFocused(true);
             env.electron.setWebviewFocus(webview.getWebContentsId());
             model.nodeModel.focusNode();
         };
         const webviewBlur = () => {
+            setWebviewGuestFocused(false);
             env.electron.setWebviewFocus(null);
         };
         const handleDomReady = () => {
@@ -1074,7 +1088,6 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
 
         webview.addEventListener("did-frame-navigate", navigateListener);
         webview.addEventListener("did-navigate-in-page", navigateListener);
-        webview.addEventListener("did-navigate", navigateListener);
         webview.addEventListener("did-start-loading", startLoadingHandler);
         webview.addEventListener("did-stop-loading", stopLoadingHandler);
         webview.addEventListener("new-window", newWindowHandler);
@@ -1089,7 +1102,6 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         // Clean up event listeners on component unmount
         return () => {
             webview.removeEventListener("did-frame-navigate", navigateListener);
-            webview.removeEventListener("did-navigate", navigateListener);
             webview.removeEventListener("did-navigate-in-page", navigateListener);
             webview.removeEventListener("new-window", newWindowHandler);
             webview.removeEventListener("did-fail-load", failLoadHandler);

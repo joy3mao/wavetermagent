@@ -1,4 +1,4 @@
-// Copyright 2024, Command Line Inc.
+// Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
 .block {
@@ -242,7 +242,6 @@
                     .block-frame-magnify {
                         justify-content: center;
                         align-items: center;
-                        padding: 0;
 
                         svg {
                             #arrow1,
@@ -251,6 +250,15 @@
                             }
                         }
                     }
+                }
+
+                .block-frame-header-iconbutton {
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    min-width: 24px;
+                    padding: 4px 6px;
+                    box-sizing: border-box;
                 }
             }
 
