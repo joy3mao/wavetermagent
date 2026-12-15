@@ -155,14 +155,6 @@ Wave 使用 GitHub Issues 進行問題追蹤。
 - [貢獻方式](CONTRIBUTING.md#contributing-to-wave-terminal)
 - [貢獻規範](CONTRIBUTING.md#before-you-start)
 
-### 贊助 Wave ❤️
-
-如果 Wave Terminal 對你或你的公司有幫助，歡迎贊助開發工作。
-
-贊助有助於支持專案的建置與維護所投入的時間。
-
-- https://github.com/sponsors/wavetermdev
-
 ## 授權條款
 
 Wave Terminal 採用 Apache-2.0 授權條款。相依性資訊請參閱[此處](./ACKNOWLEDGEMENTS.md)。
