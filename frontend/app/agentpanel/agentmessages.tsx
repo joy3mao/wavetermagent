@@ -4,7 +4,7 @@
 /**
  * [INPUT]: 依赖 AgentModel 的 sessionAtom 与 isStreamingAtom；依赖 ./acp-reducer 的 groupTimeline 与 copyableReplyIds；依赖 ./agentcontent 与 ./agenttoolcall 渲染条目；依赖 blocksToText 取复制文本与 CopyButton
  * [OUTPUT]: 导出 AgentMessages
- * [POS]: 渲染 Agent 时间线和可折叠工具循环。按视口双向分段挂载消息，测量行高并跟随末尾输出。左侧索引定位用户消息。每轮完成后可复制该轮最后一条助手消息。
+ * [POS]: 渲染 Agent 时间线和可折叠工具循环。历史首屏定位末页，贴底时跟随内容高度变化。按视口双向分段挂载消息，测量行高并跟随末尾输出。左侧索引定位用户消息。每轮完成后可复制该轮最后一条助手消息。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -12,7 +12,7 @@ import { CopyButton } from "@/app/element/copybutton";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { copyableReplyIds, groupTimeline, type TimelineGroup } from "./acp-reducer";
 import type { TimelineItem } from "./acptypes";
 import { AgentModel } from "./agent-model";
@@ -20,6 +20,7 @@ import { blocksToText, ContentBlocks } from "./agentcontent";
 import { ToolCallView } from "./agenttoolcall";
 
 const StickToBottomPx = 40;
+const HistoryPageSize = 40;
 const JumpButtonClass =
     "w-7 h-7 flex items-center justify-center rounded-full bg-zinc-700/90 hover:bg-zinc-600 text-secondary hover:text-white text-[12px] cursor-pointer border border-zinc-600 shadow transition-colors";
 
@@ -267,33 +268,91 @@ export const AgentMessages = memo(({ onContextMenu }: { onContextMenu?: (e: Reac
     }, [groups]);
     const expanded = useRef(new Map<string, boolean>());
     const scrollRef = useRef<HTMLDivElement>(null);
+    const contentRef = useRef<HTMLDivElement>(null);
+    const pinned = useRef(true);
+    const [firstGroup, setFirstGroup] = useState(() => Math.max(0, groups.length - HistoryPageSize));
+    const pendingJump = useRef<number | null>(null);
+    const start = Math.min(firstGroup, Math.max(0, groups.length - 1));
+    const count = groups.length - start;
+    const groupKey = useCallback((index: number) => start + index, [start]);
     const list = useVirtualizer({
-        count: groups.length,
+        count,
+        getItemKey: groupKey,
         getScrollElement: () => scrollRef.current,
         estimateSize: () => 96,
+        initialOffset: () => count * 96,
+        paddingStart: 8,
+        paddingEnd: 8,
         overscan: 6,
         anchorTo: "end",
         followOnAppend: true,
         scrollEndThreshold: StickToBottomPx,
     });
-    useLayoutEffect(() => { list.scrollToEnd(); }, [list]);
-    const atTop = (list.scrollOffset ?? 0) < StickToBottomPx;
-    const atBottom = list.isAtEnd();
-    const currentUser = atBottom && !atTop ? messages.length - 1 : usersByGroup[list.range?.startIndex ?? 0];
+    const alignBottom = () => {
+        const el = scrollRef.current;
+        if (el && pinned.current) el.scrollTop = el.scrollHeight;
+    };
+    useLayoutEffect(() => {
+        alignBottom();
+        const observer = new ResizeObserver(alignBottom);
+        observer.observe(contentRef.current);
+        observer.observe(scrollRef.current);
+        return () => observer.disconnect();
+    }, []);
+    const loadEarlier = () => {
+        if (start > 0 && scrollRef.current?.scrollTop < 120 && pendingJump.current == null) {
+            pinned.current = false;
+            setFirstGroup(Math.max(0, start - HistoryPageSize));
+        }
+    };
+    const jumpToGroup = (index: number) => {
+        pinned.current = false;
+        if (index >= start) {
+            list.scrollToIndex(index - start, { align: "start" });
+        } else {
+            pendingJump.current = index;
+            setFirstGroup(Math.max(0, index - 1));
+        }
+    };
+    useLayoutEffect(() => {
+        const index = pendingJump.current;
+        if (index != null && index >= start) {
+            pendingJump.current = null;
+            list.scrollToIndex(index - start, { align: "start" });
+        }
+    }, [start, list]);
+    const jumpToLatest = () => {
+        pinned.current = true;
+        alignBottom();
+    };
+    const atTop = start === 0 && (list.scrollOffset ?? 0) < StickToBottomPx;
+    const [atBottom, setAtBottom] = useState(true);
+    const currentUser = atBottom && !atTop ? messages.length - 1 : usersByGroup[start + (list.range?.startIndex ?? 0)];
     const activeIndex = Math.max(0, currentUser ?? 0);
 
     return (
         <div className="flex-1 min-h-0 relative flex flex-col">
             <div
                 ref={scrollRef}
-                className={cn("flex-1 min-h-0 overflow-y-auto px-3 py-2", messages.length > 0 && "pl-5")}
+                className={cn("flex-1 min-h-0 overflow-y-auto px-3", messages.length > 0 && "pl-5")}
                 style={{ overflowAnchor: "none" }}
+                onScroll={e => {
+                    const el = e.currentTarget;
+                    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+                    setAtBottom(atEnd);
+                    if (!pinned.current && !atEnd) loadEarlier();
+                    if (atEnd) pinned.current = true;
+                }}
+                onWheel={e => { pinned.current = false; if (e.deltaY < 0) loadEarlier(); }}
+                onTouchStart={() => { pinned.current = false; }}
+                onPointerDown={() => { pinned.current = false; }}
+                onKeyDown={() => { pinned.current = false; }}
                 onContextMenu={onContextMenu}
             >
-                <div className="relative" style={{ height: list.getTotalSize() }}>
+                <div ref={contentRef} className="relative" style={{ height: list.getTotalSize() }}>
                     {list.getVirtualItems().map(row => {
-                        const group = groups[row.index];
-                        const isLive = isStreaming && row.index === groups.length - 1;
+                        const group = groups[start + row.index];
+                        const isLive = isStreaming && row.index === count - 1;
                         return <div key={group.kind === "work" ? group.id : group.item.id}
                             data-index={row.index} ref={list.measureElement}
                             className="absolute left-0 w-full flow-root" style={{ top: row.start }}>
@@ -312,16 +371,16 @@ export const AgentMessages = memo(({ onContextMenu }: { onContextMenu?: (e: Reac
             </div>
             <MessageNavigator messages={messages} activeIndex={activeIndex} jump={id => {
                 const index = positions.get(id);
-                if (index != null) list.scrollToIndex(index, { align: "start" });
+                if (index != null) jumpToGroup(index);
             }} />
             <div className="absolute right-3 bottom-2 flex flex-col gap-1 z-10">
                 {!atTop && (
-                    <button type="button" className={JumpButtonClass} title="Jump to the start" onClick={() => list.scrollToIndex(0, { align: "start" })}>
+                    <button type="button" className={JumpButtonClass} title="Jump to the start" onClick={() => jumpToGroup(0)}>
                         <i className="fa-solid fa-angles-up" />
                     </button>
                 )}
                 {!atBottom && (
-                    <button type="button" className={JumpButtonClass} title="Jump to the latest" onClick={() => list.scrollToEnd()}>
+                    <button type="button" className={JumpButtonClass} title="Jump to the latest" onClick={jumpToLatest}>
                         <i className="fa-solid fa-angles-down" />
                     </button>
                 )}

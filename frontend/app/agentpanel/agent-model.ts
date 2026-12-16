@@ -3,7 +3,7 @@
 
 /**
  * [INPUT]: 依赖 RpcApi 的 Acp*Command 与 wps 的 "acp:update" 事件；依赖 ./acp-reducer 折叠 session/update；依赖 fullConfigAtom 的 agents 配置
- * [OUTPUT]: 导出 AgentModel 单例及 AgentEntry 类型。会话工作区随 Agent 确认的目录刷新。
+ * [OUTPUT]: 导出 AgentModel 单例及 AgentEntry 类型。历史时间线在接收事件时重建，加载成功后发布。
  * [POS]: agentpanel 的唯一状态源。组件只读它的 atom 并调用它的方法；keymodel、focusManager、term-model、builder 通过 focusInput/appendText 与它交互
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -22,6 +22,7 @@ import * as jotai from "jotai";
 import type React from "react";
 import { FocusManager } from "../store/focusManager";
 import {
+    HistoryTimeline,
     appendNotice,
     appendUserMessage,
     applySessionUpdate,
@@ -88,7 +89,7 @@ export class AgentModel {
     // Events for a session that session/new has not returned yet. An agent may send updates
     // (its command list, for one) alongside the response, before the session id is known here.
     earlyEvents: AcpEvent[] = null;
-    private historyLoad: { sessionId: string; events: AcpEvent[] } = null;
+    private historyLoad: { sessionId: string; events: AcpEvent[]; timeline: HistoryTimeline } = null;
     // The in-flight session creation, shared so a prompt sent during warm-up joins it instead of starting a second session.
     sessionInit: Promise<void> = null;
     private connectionInit: Promise<AgentConnState> = null;
@@ -634,7 +635,8 @@ export class AgentModel {
             globalStore.set(this.rateLimitsAtom, event.payload.rateLimits ?? {});
             return;
         }
-        if (event.sessionid === this.historyLoad?.sessionId && event.kind !== "prompt_done") {
+        if (this.historyLoad && event.sessionid === this.historyLoad.sessionId && event.kind !== "prompt_done") {
+            if (event.kind === "session_update" && this.historyLoad.timeline.append(event.payload)) return;
             this.historyLoad.events.push(event);
             return;
         }
@@ -808,7 +810,7 @@ export class AgentModel {
         if (this.historyLoad != null) {
             return Promise.resolve();
         }
-        const load = { sessionId: info.sessionId, events: [] as AcpEvent[] };
+        const load = { sessionId: info.sessionId, events: [] as AcpEvent[], timeline: new HistoryTimeline() };
         this.historyLoad = load;
         const epoch = this.sessionEpoch;
         return this.run(async () => {
@@ -830,15 +832,26 @@ export class AgentModel {
                 globalStore.set(this.sessionIdAtom, info.sessionId);
                 globalStore.set(
                     this.sessionAtom,
-                    seedSessionState(this.sessionMemos.get(info.sessionId), this.lastCommands)
+                    { ...seedSessionState(this.sessionMemos.get(info.sessionId), this.lastCommands),
+                        items: load.timeline.items, nextItemSeq: load.timeline.nextItemSeq }
                 );
                 globalStore.set(this.cwdAtom, rsp?.cwd ?? cwd);
                 globalStore.set(this.sessionCwdAtom, rsp?.cwd ?? cwd);
                 this.adoptSession(info.sessionId, rsp);
+                let state = globalStore.get(this.sessionAtom);
+                let historyCwd = rsp?.cwd ?? cwd;
                 for (const event of load.events) {
-                    this.handleEvent(event);
+                    if (event.kind === "session_update") {
+                        state = applySessionUpdate(state, event.payload);
+                        if (event.payload.sessionUpdate === "session_info_update" && event.payload.cwd) {
+                            historyCwd = event.payload.cwd;
+                        }
+                    } else {
+                        this.handleEvent(event);
+                    }
                 }
-                this.updateSession((s) => ({ ...s, title: info.title ?? s.title }));
+                globalStore.set(this.sessionCwdAtom, historyCwd);
+                this.updateSession(() => ({ ...state, title: info.title ?? state.title }));
             } finally {
                 if (this.historyLoad === load) {
                     this.historyLoad = null;

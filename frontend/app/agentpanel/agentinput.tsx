@@ -4,7 +4,7 @@
 /**
  * [INPUT]: 依赖 AgentModel 的 inputAtom、attachmentsAtom、queuedPromptsAtom、sessionAtom（commands、modes、configOptions、usage）与 sendPrompt/cancel/setMode/setConfigOption
  * [OUTPUT]: 导出 AgentInput
- * [POS]: agentpanel 的输入区。负责文本输入、本机听写、附件、斜杠命令补全、发送与停止；loop 进行中停止按钮（仅图标）与发送按钮并存，发出的消息进 AgentModel 的等待队列，队列内容逐条单行列出且每行可删除。↑/↓ 在光标处于首/末位时翻阅历史输入（historyPrev/historyNext）。选项栏由 agentoptions 提供。Enter 发送，Shift+Enter 换行
+ * [POS]: agentpanel 的输入区。输入框按内容增高，达到上限后内部滚动。负责本机听写、图片预览和附件移除、斜杠命令补全、发送与停止；loop 进行中停止按钮（仅图标）与发送按钮并存，发出的消息进 AgentModel 的等待队列，队列内容逐条单行列出且每行可删除。↑/↓ 在光标处于首/末位时翻阅历史输入（historyPrev/historyNext）。选项栏由 agentoptions 提供。Enter 发送，Shift+Enter 换行
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 
@@ -12,11 +12,12 @@ import { cn, fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { AcpContentBlock } from "./acptypes";
+import { localFileUrl } from "./agent-fileopen";
 import { AgentModel } from "./agent-model";
 import { AgentOptions } from "./agentoptions";
 import { AgentVoice, insertDictation } from "./agentvoice";
 
-const MaxInputHeightPx = 200;
+
 function attachmentLabel(block: AcpContentBlock): string {
     switch (block.type) {
         case "image":
@@ -46,6 +47,42 @@ function promptPreview(blocks: AcpContentBlock[]): string {
     }
     return [text, `[${files.join(", ")}]`].filter((part) => part !== "").join(" ");
 }
+
+function previewSource(block: AcpContentBlock): string | undefined {
+    if (block.type === "image") return `data:${block.mimeType};base64,${block.data}`;
+    if (block.type === "resource_link" && block.uri.startsWith("file://") &&
+        (block.mimeType?.startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp|avif|svg|ico)$/i.test(block.name))) {
+        return localFileUrl(block.uri.slice("file://".length));
+    }
+}
+
+const DraftAttachment = memo(({ block, index }: { block: AcpContentBlock; index: number }) => {
+    const src = useMemo(() => previewSource(block), [block]);
+    const [failed, setFailed] = useState<AcpContentBlock>(null);
+    const showImage = src && failed !== block;
+    const name = attachmentLabel(block);
+    return (
+        <div title={name} className={cn("shrink-0 flex items-center rounded-md bg-zinc-700 text-primary",
+            showImage ? "relative p-0.5" : "gap-1 px-1.5 py-0.5 max-w-[200px] text-[11px]")}>
+            {showImage ? (
+                <img src={src} alt={name} decoding="async" draggable={false} className="size-16 rounded object-contain"
+                    onError={() => setFailed(block)} />
+            ) : (
+                <>
+                    <i className="fa-solid fa-paperclip text-[10px]" />
+                    <span className="truncate">{name}</span>
+                </>
+            )}
+            <button type="button" aria-label={`Remove ${name}`} title="Remove attachment"
+                className={cn("flex shrink-0 items-center justify-center rounded-full cursor-pointer hover:bg-red-600 hover:text-white",
+                    showImage ? "absolute top-0.5 right-0.5 size-5 bg-black/75 text-white" : "size-4")}
+                onClick={() => AgentModel.getInstance().removeAttachment(index)}>
+                <i className="fa-solid fa-xmark text-[11px]" />
+            </button>
+        </div>
+    );
+});
+DraftAttachment.displayName = "DraftAttachment";
 
 export const AgentInput = memo(() => {
     const model = AgentModel.getInstance();
@@ -80,15 +117,6 @@ export const AgentInput = memo(() => {
     useEffect(() => {
         commandListRef.current?.querySelector('[data-active-command="true"]')?.scrollIntoView({ block: "nearest" });
     }, [commandIdx, matchingCommands]);
-
-    useEffect(() => {
-        const elem = textareaRef.current;
-        if (elem == null) {
-            return;
-        }
-        elem.style.height = "auto";
-        elem.style.height = Math.min(elem.scrollHeight, MaxInputHeightPx) + "px";
-    }, [input, textareaRef]);
 
     const applyCommand = (name: string) => {
         setInput("/" + name + " ");
@@ -188,24 +216,9 @@ export const AgentInput = memo(() => {
                 </div>
             )}
             {attachments.length > 0 && (
-                <div className="flex flex-wrap gap-1 px-2 pt-1.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto px-2 pt-1.5">
                     {attachments.map((block, idx) => (
-                        <span
-                            key={idx}
-                            className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-700 text-[11px] text-primary max-w-[200px]"
-                        >
-                            <i
-                                className={cn(
-                                    "fa-solid text-[10px]",
-                                    block.type === "image" ? "fa-image" : "fa-paperclip"
-                                )}
-                            />
-                            <span className="truncate">{attachmentLabel(block)}</span>
-                            <i
-                                className="fa-solid fa-xmark cursor-pointer hover:text-red-400"
-                                onClick={() => model.removeAttachment(idx)}
-                            />
-                        </span>
+                        <DraftAttachment key={idx} block={block} index={idx} />
                     ))}
                 </div>
             )}
@@ -274,7 +287,7 @@ export const AgentInput = memo(() => {
                           ? "The agent is working… (Esc to stop)"
                           : "Message the agent, / for commands"
                 }
-                className="block w-full text-white px-3 py-2 focus:outline-none resize-none overflow-auto bg-zinc-800/50 text-[13px]"
+                className="block w-full field-sizing-content min-h-[calc(2lh+1rem)] max-h-[200px] text-white px-3 py-2 focus:outline-none resize-none overflow-auto bg-zinc-800/50 text-[13px]"
                 rows={2}
             />
             <div className="flex items-center gap-2 px-2 py-1 bg-zinc-800/50">

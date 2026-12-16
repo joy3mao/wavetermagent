@@ -270,6 +270,25 @@ describe("opening session history", () => {
         expect(globalStore.get(model.errorAtom)).toBe("history unavailable");
     });
 
+    it("publishes the complete timeline without notifying the UI for each replayed event", async () => {
+        const sizes: number[] = [];
+        const unsubscribe = globalStore.sub(model.sessionAtom, () => sizes.push(globalStore.get(model.sessionAtom).items.length));
+        vi.mocked(RpcApi.AcpCallCommand).mockImplementationOnce(async () => {
+            for (let i = 0; i < 20000; i++) {
+                model.handleEvent({ kind: "session_update", sessionid: "earlier", payload: {
+                    sessionUpdate: i % 2 ? "agent_message_chunk" : "user_message_chunk",
+                    content: { type: "text", text: String(i) },
+                } } as AcpEvent);
+            }
+            return {};
+        });
+        await model.openSession({ sessionId: "earlier", cwd: "/earlier" });
+        unsubscribe();
+        expect(sizes).toContain(20000);
+        expect(sizes.every(size => size === 0 || size === 20000)).toBe(true);
+        expect(sizes.length).toBeLessThan(10);
+    });
+
     it("shows buffered read-only history and can retry after its writer releases the thread", async () => {
         vi.mocked(RpcApi.AcpCallCommand).mockImplementationOnce(async () => {
             model.handleEvent({

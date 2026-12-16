@@ -10,6 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    HistoryTimeline,
     appendUserMessage,
     applySessionUpdate,
     copyableReplyIds,
@@ -37,6 +38,23 @@ function run(updates: AcpSessionUpdate[], start: SessionState = makeEmptySession
 }
 
 const text = (t: string) => ({ type: "text", text: t });
+
+it("rebuilds a long history in order, including late tool patches and the next live message ID", () => {
+    const history = new HistoryTimeline();
+    const updates: AcpSessionUpdate[] = [
+        { sessionUpdate: "tool_call", toolCallId: "old", title: "read" },
+        ...Array.from({ length: 3000 }, (_, i) => ({
+            sessionUpdate: i % 2 ? "agent_message_chunk" : "user_message_chunk", content: text(String(i)),
+        })),
+        { sessionUpdate: "agent_message_chunk", content: text("tail") },
+        { sessionUpdate: "tool_call_update", toolCallId: "old", status: "completed" },
+        { sessionUpdate: "notice", title: "done" },
+    ];
+    updates.forEach(update => expect(history.append(update)).toBe(true));
+    const expected = run(updates);
+    expect(history.items).toEqual(expected.items);
+    expect(history.nextItemSeq).toBe(expected.nextItemSeq);
+});
 
 describe("applySessionUpdate", () => {
     it("merges consecutive text chunks of one message and splits on kind change", () => {

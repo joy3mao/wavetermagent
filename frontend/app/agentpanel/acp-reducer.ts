@@ -3,7 +3,7 @@
 
 /**
  * [INPUT]: 依赖 ./acptypes 的协议类型与 SessionState
- * [OUTPUT]: 导出 applySessionUpdate（session/update → 新状态）、appendUserMessage、appendNotice、groupTimeline（时间线 → 渲染分组）、copyableReplyIds（每个已完成轮次的末条回复）、shouldShowModes、visibleConfigOptions、splitConfigOptions、optionChoices、optionValueName、usagePercent、formatTokenCount、formatUsage、workspaceCandidates、memoOfSession、seedSessionState
+ * [OUTPUT]: 导出 HistoryTimeline 增量重建历史，导出 applySessionUpdate（session/update → 新状态）、appendUserMessage、appendNotice、groupTimeline（时间线 → 渲染分组）、copyableReplyIds（每个已完成轮次的末条回复）、shouldShowModes、visibleConfigOptions、splitConfigOptions、optionChoices、optionValueName、usagePercent、formatTokenCount、formatUsage、workspaceCandidates、memoOfSession、seedSessionState
  * [POS]: agentpanel 的纯函数核心。agent-model 用它更新状态，agentmessages 用它分组，选项栏用它以 K 显示上下文用量与上限
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -157,6 +157,32 @@ export function applySessionUpdate(state: SessionState, update: AcpSessionUpdate
             );
     }
     return state;
+}
+
+// 历史重放独占此数组。普通文本只需合并末项，工具补丁按工具 ID 定位。
+export class HistoryTimeline {
+    readonly items: TimelineItem[] = [];
+    private seed = makeEmptySessionState();
+    nextItemSeq = this.seed.nextItemSeq;
+    private toolIndexes = new Map<string, number>();
+
+    append(update: AcpSessionUpdate): boolean {
+        const kind = update.sessionUpdate;
+        const tool = kind === "tool_call" || kind === "tool_call_update";
+        if (!tool && !ChunkKinds[kind] && kind !== "notice" && kind !== "compaction_update") return false;
+        const index = tool ? this.toolIndexes.get(update.toolCallId) : this.items.length - 1;
+        const previous = this.items[index];
+        const state = applySessionUpdate({
+            ...this.seed, nextItemSeq: this.nextItemSeq, items: previous ? [previous] : [],
+        }, update);
+        if (previous) this.items[index] = state.items[0];
+        if (state.nextItemSeq !== this.nextItemSeq) {
+            if (tool) this.toolIndexes.set(update.toolCallId, this.items.length);
+            this.items.push(state.items[state.items.length - 1]);
+            this.nextItemSeq = state.nextItemSeq;
+        }
+        return true;
+    }
 }
 
 // An agent may offer both session modes and config options. Only a config option of category
