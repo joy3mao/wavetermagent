@@ -34,7 +34,7 @@ agentheader.tsx: 头部。agent 选择菜单每项显示与头部一致的图标
 agenticon.tsx: agent 图标的唯一渲染点。Claude Code（原生驱动，或配置 `display:icon` 为 `claude`）用 Claude 的标志形状，其余用配置的 Font Awesome 图标；空白配置下 Codex 用星光图标，其他 agent 用机器人图标。颜色优先用 agents.json 的 `display:iconcolor`，未配置时按 agent ID 的顺序分配；菜单、标题和欢迎页共用。
 agentworkspace.tsx: 工作区界面。工作区即会话的工作目录。`WorkspaceBar` 常驻显示当前工作区；`WorkspacePicker` 列出当前目录、聚焦终端的目录、历史会话用过的目录并接受手输路径（边输入边列出磁盘上匹配的子目录，方向键选择、回车采用；不用 Tab，它被上层拦截去切换焦点），选定后才开始新会话。
 agentinfo.tsx: 头部下方的只读信息面板：agent 身份与版本、启动命令、连接状态、会话 ID 与目录、当前模式、声明的能力、登录方式、命令列表。
-agentmessages.tsx: 消息区左侧居中显示五个定位点，用户气泡左对齐，悬浮列表中的摘要左对齐，长文本在右侧省略，按消息 ID 滚动。 时间线视图，含 `WorkGroup` 折叠、贴底滚动、跳到开头与跳到最新的悬浮按钮（跳到最新会恢复跟随输出）。每轮完成后，悬停该轮最后一条助手消息即可复制。工具和通知不影响轮次边界。
+agentmessages.tsx: 时间线双向虚拟滚动。仅挂载视口与前后缓冲区，按实际高度定位消息。用户索引列表也按视口挂载。切换会话重建测量缓存。消息区左侧居中显示五个定位点，用户气泡左对齐，悬浮列表中的摘要左对齐，长文本在右侧省略，按消息 ID 滚动。 时间线视图，含 `WorkGroup` 折叠、贴底滚动、跳到开头与跳到最新的悬浮按钮（跳到最新会恢复跟随输出）。每轮完成后，悬停该轮最后一条助手消息即可复制。工具和通知不影响轮次边界。
 agentcontent.tsx: 五种 `ContentBlock` 的渲染，含 markdown、mermaid、图片与可点击的文件链接；`blocksToText` 把内容块折成可复制的纯文本（图片、音频折成占位标签）。
 agenttoolcall.tsx: 工具调用卡片，含 diff、内嵌终端输出、位置链接、原始输入输出。
 agentrequests.tsx: 渲染权限请求、elicitation 表单、认证提示与计划条。整组问题按题显示在标签页。切换保留答案。提交或取消应答一次。

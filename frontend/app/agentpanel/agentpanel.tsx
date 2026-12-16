@@ -173,6 +173,7 @@ const AgentPanelInner = memo(({ roundTopLeft }: { roundTopLeft: boolean }) => {
     const focusFollowsCursorMode = useAtomValue(getSettingsKeyAtom("app:focusfollowscursor")) ?? "off";
     const isFocused = useAtomValue(model.isFocusedAtom);
     const isPanelVisible = useAtomValue(model.panelVisibleAtom);
+    const sessionId = useAtomValue(model.sessionIdAtom);
     const isChatEmpty = useAtomValue(model.isChatEmptyAtom);
     const activeAgentId = useAtomValue(model.activeAgentAtom)?.id;
 
@@ -296,7 +297,7 @@ const AgentPanelInner = memo(({ roundTopLeft }: { roundTopLeft: boolean }) => {
             {isLayoutMode && showOverlayBlockNums && <PanelBlockMask />}
             <AgentHeader />
             <div className="flex-1 flex flex-col min-h-0">
-                {isChatEmpty ? <WelcomeMessage /> : <AgentMessages onContextMenu={handlePanelContextMenu} />}
+                {isChatEmpty ? <WelcomeMessage /> : <AgentMessages key={JSON.stringify([activeAgentId, sessionId])} onContextMenu={handlePanelContextMenu} />}
                 <ErrorStrip />
                 <AgentAuthPrompt />
                 <AgentPlan />
