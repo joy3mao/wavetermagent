@@ -4,13 +4,14 @@
 /**
  * [INPUT]: 依赖 AgentModel、jotaiStore 的 globalStore，以及被 mock 掉的 RpcApi/global/wps 等环境模块
  * [OUTPUT]: 无导出，只提供用例
- * [POS]: agent-model 的行为测试。覆盖"loop 进行中发出的消息进入等待队列，回合结束后按旧到新逐条提交"与清屏（只清时间线）
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [POS]: agent-model 的行为测试。覆盖标签页恢复和失败回退。覆盖"loop 进行中发出的消息进入等待队列，回合结束后按旧到新逐条提交"与清屏（只清时间线）
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 
+import { atoms } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AcpContentBlock } from "./acptypes";
 import { AgentModel } from "./agent-model";
 
@@ -20,7 +21,7 @@ vi.mock("@/app/store/global", async () => {
     const jotai = await import("jotai");
     hoisted.fullConfigAtom = jotai.atom({ agents: { test: { type: "acp", display: { name: "Test" } } } });
     return {
-        atoms: { fullConfigAtom: hoisted.fullConfigAtom },
+        atoms: { fullConfigAtom: hoisted.fullConfigAtom, staticTabId: jotai.atom("tab-1") },
         getApi: () => ({ getHomeDir: () => "/home/user", getPathForFile: () => null }),
         getFocusedBlockId: () => null,
         getSettingsKeyAtom: () => jotai.atom(null),
@@ -437,5 +438,111 @@ describe("agent selection after settings change", () => {
             AgentModel.resetInstance();
             globalStore.set(hoisted.fullConfigAtom, originalConfig);
         }
+    });
+});
+
+describe("reopening Wave tabs", () => {
+    let originalConfig: unknown;
+    const storage = new Map<string, string>();
+    const connect = vi.mocked(RpcApi.AcpConnectCommand);
+    const call = vi.mocked(RpcApi.AcpCallCommand);
+
+    beforeEach(async () => {
+        AgentModel.resetInstance();
+        storage.clear();
+        vi.stubGlobal("localStorage", {
+            getItem: (key: string) => storage.get(key) ?? null,
+            setItem: (key: string, value: string) => storage.set(key, value),
+            removeItem: (key: string) => storage.delete(key),
+        });
+        originalConfig = globalStore.get(hoisted.fullConfigAtom);
+        globalStore.set(hoisted.fullConfigAtom, { agents: { first: {}, second: {} } });
+        const previous = AgentModel.getInstance();
+        await previous.selectAgent("second");
+        previous.handleEvent({
+            kind: "session_update", sessionid: "sess-1",
+            payload: { sessionUpdate: "session_info_update", cwd: "/project" },
+        } as AcpEvent);
+        previous.handleEvent({ kind: "closed" } as AcpEvent);
+        AgentModel.resetInstance();
+        connect.mockClear();
+        call.mockClear();
+    });
+
+    afterEach(() => {
+        AgentModel.resetInstance();
+        globalStore.set(hoisted.fullConfigAtom, originalConfig);
+        vi.unstubAllGlobals();
+    });
+
+    it("loads the last session once with its last working directory", async () => {
+        connect.mockResolvedValueOnce({ connid: "restored", agentcapabilities: { loadSession: true } });
+        const model = AgentModel.getInstance();
+        await Promise.all([model.warmUp(), model.warmUp()]);
+        expect(connect.mock.calls.map((args) => args[1].agentid)).toEqual(["second"]);
+        expect(call.mock.calls.map((args) => args[1])).toEqual([{
+            connid: "restored", method: "session/load",
+            params: { sessionId: "sess-1", cwd: "/project", mcpServers: [] },
+        }]);
+        expect(model.getSessionCwd()).toBe("/project");
+        expect(globalStore.get(model.sessionIdAtom)).toBe("sess-1");
+    });
+
+    it("falls back to the first agent and default directory after a failed load", async () => {
+        connect.mockResolvedValueOnce({ connid: "failed", agentcapabilities: { loadSession: true } });
+        call.mockRejectedValueOnce(new Error("missing session"));
+        const model = AgentModel.getInstance();
+        await model.warmUp();
+        expect(connect.mock.calls.map((args) => args[1].agentid)).toEqual(["second", "first"]);
+        expect(call.mock.calls.map((args) => args[1].method)).toEqual(["session/load", "session/new"]);
+        expect(model.getSessionCwd()).toBe("/home/user");
+        expect(globalStore.get(model.errorAtom)).toBeNull();
+    });
+
+    it("does not reuse another tab's session", async () => {
+        const tab = atoms.staticTabId as import("jotai").PrimitiveAtom<string>;
+        globalStore.set(tab, "tab-2");
+        try {
+            const model = AgentModel.getInstance();
+            await model.warmUp();
+            expect(connect.mock.calls.map((args) => args[1].agentid)).toEqual(["first"]);
+            expect(model.getSessionCwd()).toBe("/home/user");
+            expect(storage.size).toBe(2);
+        } finally {
+            globalStore.set(tab, "tab-1");
+        }
+    });
+
+    it("forgets a session stopped manually", async () => {
+        connect.mockResolvedValueOnce({ connid: "restored", agentcapabilities: { loadSession: true } });
+        const model = AgentModel.getInstance();
+        await model.warmUp();
+        await model.disconnect();
+        expect(storage.size).toBe(0);
+        AgentModel.resetInstance();
+        await AgentModel.getInstance().warmUp();
+        expect(connect.mock.calls.map((args) => args[1].agentid)).toEqual(["second", "first"]);
+    });
+
+    it("skips a disabled saved agent", async () => {
+        globalStore.set(hoisted.fullConfigAtom, { agents: { first: {}, second: { enabled: false } } });
+        const model = AgentModel.getInstance();
+        await model.warmUp();
+        expect(connect.mock.calls.map((args) => args[1].agentid)).toEqual(["first"]);
+        expect(model.getSessionCwd()).toBe("/home/user");
+    });
+
+    it("keeps an explicit switch when an old restore fails late", async () => {
+        connect.mockResolvedValueOnce({ connid: "old", agentcapabilities: { loadSession: true } });
+        let rejectLoad: (error: Error) => void;
+        call.mockImplementationOnce(() => new Promise((_, reject) => { rejectLoad = reject; }));
+        const model = AgentModel.getInstance();
+        const loading = model.warmUp();
+        await flush();
+        await model.selectAgent("first");
+        rejectLoad(new Error("cancelled"));
+        await loading;
+        expect(connect.mock.calls.map((args) => args[1].agentid)).toEqual(["second", "first"]);
+        expect(globalStore.get(model.sessionIdAtom)).toBe("sess-1");
     });
 });

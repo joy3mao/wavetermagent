@@ -1,3 +1,8 @@
+// [INPUT]: 读取 dist 构建产物、语音模型清单与平台配置。
+// [OUTPUT]: 提供 electron-builder 配置，发布包排除源码映射文件。
+// [POS]: 桌面打包入口，按目标架构选取服务端和语音运行库。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 const { Arch } = require("electron-builder");
 const pkg = require("./package.json");
 const fs = require("fs");
@@ -26,7 +31,7 @@ const config = {
         {
             from: "./dist",
             to: "./dist",
-            filter: ["**/*", "!bin/*", "bin/wavesrv.${arch}*", "bin/wsh*", "!tsunamiscaffold/**/*"],
+            filter: ["**/*", "!bin/*", "bin/wavesrv.${arch}*", "bin/wsh*", "!tsunamiscaffold/**/*", "!**/*.map"],
         },
         {
             from: ".",
@@ -60,6 +65,7 @@ const config = {
         {
             from: "dist/tsunamiscaffold",
             to: "tsunamiscaffold",
+            filter: ["**/*", "!**/*.map"],
         },
     ],
     directories: {

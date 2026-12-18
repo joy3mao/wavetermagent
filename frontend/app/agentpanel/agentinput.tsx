@@ -4,7 +4,7 @@
 /**
  * [INPUT]: 依赖 AgentModel 的 inputAtom、attachmentsAtom、queuedPromptsAtom、sessionAtom（commands、modes、configOptions、usage）与 sendPrompt/cancel/setMode/setConfigOption
  * [OUTPUT]: 导出 AgentInput
- * [POS]: agentpanel 的输入区。输入框按内容增高，达到上限后内部滚动。负责本机听写、图片预览和附件移除、斜杠命令补全、发送与停止；loop 进行中停止按钮（仅图标）与发送按钮并存，发出的消息进 AgentModel 的等待队列，队列内容逐条单行列出且每行可删除。↑/↓ 在光标处于首/末位时翻阅历史输入（historyPrev/historyNext）。选项栏由 agentoptions 提供。Enter 发送，Shift+Enter 换行
+ * [POS]: agentpanel 的输入区。输入框按内容增高，达到上限后内部滚动。负责本机听写、16px 图片预览和附件移除、斜杠命令补全、发送与停止；loop 进行中停止按钮（仅图标）与发送按钮并存，发出的消息进 AgentModel 的等待队列，队列内容逐条单行列出且每行可删除。↑/↓ 在光标处于首/末位时翻阅历史输入（historyPrev/historyNext）。选项栏由 agentoptions 提供。Enter 发送，Shift+Enter 换行
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 
@@ -63,9 +63,9 @@ const DraftAttachment = memo(({ block, index }: { block: AcpContentBlock; index:
     const name = attachmentLabel(block);
     return (
         <div title={name} className={cn("shrink-0 flex items-center rounded-md bg-zinc-700 text-primary",
-            showImage ? "relative p-0.5" : "gap-1 px-1.5 py-0.5 max-w-[200px] text-[11px]")}>
+            showImage ? "gap-1 p-0.5 pl-1" : "gap-1 px-1.5 py-0.5 max-w-[200px] text-[11px]")}>
             {showImage ? (
-                <img src={src} alt={name} decoding="async" draggable={false} className="size-16 rounded object-contain"
+                <img src={src} alt={name} decoding="async" draggable={false} className="size-[16px] rounded-sm object-contain"
                     onError={() => setFailed(block)} />
             ) : (
                 <>
@@ -74,8 +74,7 @@ const DraftAttachment = memo(({ block, index }: { block: AcpContentBlock; index:
                 </>
             )}
             <button type="button" aria-label={`Remove ${name}`} title="Remove attachment"
-                className={cn("flex shrink-0 items-center justify-center rounded-full cursor-pointer hover:bg-red-600 hover:text-white",
-                    showImage ? "absolute top-0.5 right-0.5 size-5 bg-black/75 text-white" : "size-4")}
+                className="flex size-4 shrink-0 items-center justify-center rounded-full cursor-pointer hover:bg-red-600 hover:text-white"
                 onClick={() => AgentModel.getInstance().removeAttachment(index)}>
                 <i className="fa-solid fa-xmark text-[11px]" />
             </button>
@@ -273,7 +272,9 @@ export const AgentInput = memo(() => {
                     </button>
                 </div>
             )}
+            {/* 全局 .block 会把输入框撑到父容器全高，挤出下方的选项栏。 */}
             <textarea
+                style={{ display: "block" }}
                 ref={textareaRef}
                 value={input}
                 readOnly={readOnly}
@@ -287,7 +288,7 @@ export const AgentInput = memo(() => {
                           ? "The agent is working… (Esc to stop)"
                           : "Message the agent, / for commands"
                 }
-                className="block w-full field-sizing-content min-h-[calc(2lh+1rem)] max-h-[200px] text-white px-3 py-2 focus:outline-none resize-none overflow-auto bg-zinc-800/50 text-[13px]"
+                className="w-full field-sizing-content min-h-[calc(2lh+1rem)] max-h-[200px] text-white px-3 py-2 focus:outline-none resize-none overflow-auto bg-zinc-800/50 text-[13px]"
                 rows={2}
             />
             <div className="flex items-center gap-2 px-2 py-1 bg-zinc-800/50">

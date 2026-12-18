@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * [INPUT]: 依赖 RpcApi 的 Acp*Command 与 wps 的 "acp:update" 事件；依赖 ./acp-reducer 折叠 session/update；依赖 fullConfigAtom 的 agents 配置
+ * [INPUT]: 依赖 RpcApi 的 Acp*Command 与 wps 的 "acp:update" 事件；依赖 ./acp-reducer 折叠 session/update；依赖 fullConfigAtom 的 agents 配置和按标签页保存的会话入口
  * [OUTPUT]: 导出 AgentModel 单例及 AgentEntry 类型。历史时间线在接收事件时重建，加载成功后发布。
  * [POS]: agentpanel 的唯一状态源。组件只读它的 atom 并调用它的方法；keymodel、focusManager、term-model、builder 通过 focusInput/appendText 与它交互
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 
 import { atoms, getApi, getFocusedBlockId, getSettingsKeyAtom } from "@/app/store/global";
@@ -45,6 +45,7 @@ import {
 } from "./acptypes";
 import { AgentIconColors, getAgentIconColor } from "./agent-colors";
 import { resolveLocalPath, statLocalPath } from "./agent-fileopen";
+import { AgentSessionStorage, type SavedSession } from "./agent-session-storage";
 
 // The first start of an npx-launched agent downloads it (several hundred MB for Claude Code).
 // Timing out mid-install kills npx and leaves a corrupt cache, so the limit is far above any real install.
@@ -97,6 +98,8 @@ export class AgentModel {
     private closingId: Promise<string> = null;
     private closing: Promise<void> = null;
     private unsubscribeAgentSelection: () => void;
+    private readonly sessionStorage: AgentSessionStorage;
+    private startupSession: SavedSession;
     private agentGeneration = 0;
     // Bumped whenever the panel leaves its session; lets a slow session/new notice it was overtaken.
     sessionEpoch = 0;
@@ -140,6 +143,10 @@ export class AgentModel {
 
     private constructor() {
         this.inBuilder = isBuilderWindow();
+        const tabId = this.inBuilder ? null : globalStore.get(atoms.staticTabId);
+        this.sessionStorage = new AgentSessionStorage(tabId);
+        this.startupSession = this.sessionStorage.read();
+        const initialAgent = this.startupSession?.agentId;
         this.agentsAtom = jotai.atom((get) => {
             const agents = get(atoms.fullConfigAtom)?.agents ?? {};
             return (
@@ -161,7 +168,8 @@ export class AgentModel {
         });
         this.activeAgentAtom = jotai.atom((get) => {
             const agents = get(this.agentsAtom);
-            const wanted = get(this.selectedAgentIdAtom) ?? get(getSettingsKeyAtom("acp:defaultagent"));
+            const wanted =
+                get(this.selectedAgentIdAtom) ?? (tabId ? initialAgent : get(getSettingsKeyAtom("acp:defaultagent")));
             const usable = agents.filter((agent) => agent.available);
             return usable.find((agent) => agent.id === wanted) ?? usable[0];
         });
@@ -329,6 +337,7 @@ export class AgentModel {
             }
             await this.sessionInit?.catch(() => {});
             await this.closeCurrentSession();
+            this.startupSession = null;
             globalStore.set(this.cwdAtom, path);
             this.resetSession();
             await this.ensureSession();
@@ -426,6 +435,7 @@ export class AgentModel {
         if (target == null || !target.available) {
             return;
         }
+        this.startupSession = null;
         globalStore.set(this.selectedAgentIdAtom, agentId);
         await this.warmUp();
     }
@@ -435,7 +445,7 @@ export class AgentModel {
             return Promise.resolve();
         }
         if (this.sessionInit == null) {
-            const creation = this.createSession().finally(() => {
+            const creation = this.restoreOrCreateSession().finally(() => {
                 if (this.sessionInit === creation) {
                     this.sessionInit = null;
                 }
@@ -443,6 +453,42 @@ export class AgentModel {
             this.sessionInit = creation;
         }
         return this.sessionInit;
+    }
+
+    private async restoreOrCreateSession() {
+        const saved = this.startupSession;
+        this.startupSession = null;
+        if (!saved) return this.createSession();
+
+        const epoch = this.sessionEpoch;
+        if (globalStore.get(this.agentStatusAtom) == null) await this.refreshAgentStatus();
+        if (epoch !== this.sessionEpoch) return;
+        if (globalStore.get(this.activeAgentAtom)?.id !== saved.agentId) {
+            this.sessionStorage.write(null);
+            return this.createSession();
+        }
+        try {
+            await this.loadSession(saved);
+            if (globalStore.get(this.sessionIdAtom) != null) return;
+        } catch {
+            // 启动恢复失败时重建连接。手动加载失败仍保留原会话。
+        }
+        if (epoch !== this.sessionEpoch) return;
+        const closing = this.disconnect();
+        const generation = this.agentGeneration;
+        globalStore.set(this.cwdAtom, null);
+        globalStore.set(this.selectedAgentIdAtom, globalStore.get(this.agentsAtom).find((agent) => agent.available)?.id);
+        await this.run(async () => {
+            await closing;
+            if (generation === this.agentGeneration && globalStore.get(this.activeAgentAtom)) await this.ensureSession();
+        });
+    }
+
+    private setSessionCwd(cwd: string) {
+        globalStore.set(this.sessionCwdAtom, cwd);
+        const agentId = globalStore.get(this.connAtom).agentId;
+        const sessionId = globalStore.get(this.sessionIdAtom);
+        if (agentId && sessionId && cwd) this.sessionStorage.write({ agentId, sessionId, cwd });
     }
 
     // Connects and opens a session ahead of the first prompt, so commands, modes, and models are ready at once.
@@ -458,6 +504,8 @@ export class AgentModel {
     }
 
     async disconnect() {
+        this.startupSession = null;
+        this.sessionStorage.write(null);
         this.agentGeneration++;
         const conn = globalStore.get(this.connAtom);
         if (conn.connId) this.closingId = Promise.resolve(conn.connId);
@@ -646,7 +694,7 @@ export class AgentModel {
         }
         if (event.kind === "session_update") {
             if (event.payload?.sessionUpdate === "session_info_update" && typeof event.payload.cwd === "string" && event.payload.cwd) {
-                globalStore.set(this.sessionCwdAtom, event.payload.cwd);
+                this.setSessionCwd(event.payload.cwd);
             }
             this.updateSession((s) => applySessionUpdate(s, event.payload));
             return;
@@ -701,7 +749,7 @@ export class AgentModel {
         const text = reply.blocks.map(block => block.type === "text" ? block.text : "").join("");
         const match = /^## \/cd\s+当前工作区[：:][ \t]*([^\r\n]+)/.exec(text.trim());
         const path = match?.[1].trim();
-        if (path && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) globalStore.set(this.sessionCwdAtom, path);
+        if (path && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) this.setSessionCwd(path);
     }
 
     // ---------------------------------------------------------------- sessions
@@ -741,7 +789,7 @@ export class AgentModel {
             }
             globalStore.set(this.authRequiredAtom, false);
             this.adoptSession(rsp.sessionId, rsp);
-            globalStore.set(this.sessionCwdAtom, rsp.cwd ?? cwd);
+            this.setSessionCwd(rsp.cwd ?? cwd);
             this.earlyEvents = null;
             early.filter((event) => event.sessionid === rsp.sessionId).forEach((event) => this.handleEvent(event));
         } finally {
@@ -759,6 +807,7 @@ export class AgentModel {
     }
 
     newSession() {
+        this.startupSession = null;
         return this.run(async () => {
             await this.sessionInit?.catch(() => {});
             await this.closeCurrentSession();
@@ -807,57 +856,60 @@ export class AgentModel {
 
     // Keep the current conversation visible until the requested history has loaded.
     openSession(info: AcpSessionInfo) {
+        this.startupSession = null;
+        return this.run(() => this.loadSession(info));
+    }
+
+    private async loadSession(info: AcpSessionInfo) {
         if (this.historyLoad != null) {
             return Promise.resolve();
         }
         const load = { sessionId: info.sessionId, events: [] as AcpEvent[], timeline: new HistoryTimeline() };
         this.historyLoad = load;
         const epoch = this.sessionEpoch;
-        return this.run(async () => {
-            try {
-                const conn = await this.ensureConnected();
-                const canLoad = !!conn.capabilities?.loadSession;
-                if (!canLoad && conn.capabilities?.sessionCapabilities?.resume == null) {
-                    throw new Error("This agent cannot reopen earlier sessions.");
-                }
-                const agent = globalStore.get(this.activeAgentAtom);
-                const cwd = info.cwd ?? this.getCwd();
-                const params = { sessionId: info.sessionId, cwd, mcpServers: agent?.mcpservers ?? [] };
-                const rsp = await this.call(canLoad ? "session/load" : "session/resume", params);
-                if (epoch !== this.sessionEpoch || globalStore.get(this.connAtom).connId !== conn.connId) {
-                    return;
-                }
-                this.historyLoad = null;
-                this.resetSession();
-                globalStore.set(this.sessionIdAtom, info.sessionId);
-                globalStore.set(
-                    this.sessionAtom,
-                    { ...seedSessionState(this.sessionMemos.get(info.sessionId), this.lastCommands),
-                        items: load.timeline.items, nextItemSeq: load.timeline.nextItemSeq }
-                );
-                globalStore.set(this.cwdAtom, rsp?.cwd ?? cwd);
-                globalStore.set(this.sessionCwdAtom, rsp?.cwd ?? cwd);
-                this.adoptSession(info.sessionId, rsp);
-                let state = globalStore.get(this.sessionAtom);
-                let historyCwd = rsp?.cwd ?? cwd;
-                for (const event of load.events) {
-                    if (event.kind === "session_update") {
-                        state = applySessionUpdate(state, event.payload);
-                        if (event.payload.sessionUpdate === "session_info_update" && event.payload.cwd) {
-                            historyCwd = event.payload.cwd;
-                        }
-                    } else {
-                        this.handleEvent(event);
+        try {
+            const conn = await this.ensureConnected();
+            if (epoch !== this.sessionEpoch) return;
+            const canLoad = !!conn.capabilities?.loadSession;
+            if (!canLoad && conn.capabilities?.sessionCapabilities?.resume == null) {
+                throw new Error("This agent cannot reopen earlier sessions.");
+            }
+            const agent = globalStore.get(this.activeAgentAtom);
+            const cwd = info.cwd ?? this.getCwd();
+            const params = { sessionId: info.sessionId, cwd, mcpServers: agent?.mcpservers ?? [] };
+            const rsp = await this.call(canLoad ? "session/load" : "session/resume", params);
+            if (epoch !== this.sessionEpoch || globalStore.get(this.connAtom).connId !== conn.connId) {
+                return;
+            }
+            this.historyLoad = null;
+            this.resetSession();
+            globalStore.set(this.sessionIdAtom, info.sessionId);
+            globalStore.set(
+                this.sessionAtom,
+                { ...seedSessionState(this.sessionMemos.get(info.sessionId), this.lastCommands),
+                    items: load.timeline.items, nextItemSeq: load.timeline.nextItemSeq }
+            );
+            globalStore.set(this.cwdAtom, rsp?.cwd ?? cwd);
+            this.adoptSession(info.sessionId, rsp);
+            let state = globalStore.get(this.sessionAtom);
+            let historyCwd = rsp?.cwd ?? cwd;
+            for (const event of load.events) {
+                if (event.kind === "session_update") {
+                    state = applySessionUpdate(state, event.payload);
+                    if (event.payload.sessionUpdate === "session_info_update" && event.payload.cwd) {
+                        historyCwd = event.payload.cwd;
                     }
-                }
-                globalStore.set(this.sessionCwdAtom, historyCwd);
-                this.updateSession(() => ({ ...state, title: info.title ?? state.title }));
-            } finally {
-                if (this.historyLoad === load) {
-                    this.historyLoad = null;
+                } else {
+                    this.handleEvent(event);
                 }
             }
-        });
+            this.setSessionCwd(historyCwd);
+            this.updateSession(() => ({ ...state, title: info.title ?? state.title }));
+        } finally {
+            if (this.historyLoad === load) {
+                this.historyLoad = null;
+            }
+        }
     }
 
     retryOpenSession() {
@@ -886,6 +938,7 @@ export class AgentModel {
                 sessions.filter((s) => s.sessionId !== info.sessionId)
             );
             if (globalStore.get(this.sessionIdAtom) === info.sessionId) {
+                this.sessionStorage.write(null);
                 this.resetSession();
             }
         });

@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * [INPUT]: 依赖 WaveStreamdown（markdown、mermaid、图片）；依赖 ./agent-fileopen 解析并打开本地路径；依赖 AgentModel 取会话 cwd
+ * [INPUT]: 依赖 normalizeAgentMath 统一公式分隔符和 WaveStreamdown 渲染 Markdown；依赖 ./agent-fileopen 解析并打开本地路径；依赖 AgentModel 取会话 cwd
  * [OUTPUT]: 导出 AgentMarkdown、ContentBlockView、ContentBlocks、blocksToText、FilePathLink
  * [POS]: agentpanel 的内容块渲染层。消息、思考、工具调用内容都把 ACP ContentBlock 交给这里；它是文本、图片、音频、资源五种块的唯一渲染点
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 
 import { WaveStreamdown } from "@/app/element/streamdown";
@@ -20,6 +20,7 @@ import {
     openPathInWave,
     resolveLocalPath,
 } from "./agent-fileopen";
+import { normalizeAgentMath } from "./agent-math";
 import { AgentModel } from "./agent-model";
 
 function openPath(path: string) {
@@ -39,12 +40,12 @@ type AgentMarkdownProps = { text: string; streaming?: boolean; className?: strin
 
 export const AgentMarkdown = memo(({ text, streaming, className }: AgentMarkdownProps) => {
     const cwd = AgentModel.getInstance().getSessionCwd();
-    const prepared = useMemo(() => absolutizeMarkdownLinks(text, cwd), [text, cwd]);
+    const prepared = useMemo(() => normalizeAgentMath(absolutizeMarkdownLinks(text, cwd)), [text, cwd]);
     return (
         <WaveStreamdown
             text={prepared}
             parseIncompleteMarkdown={streaming}
-            className={className}
+            className={cn("[&_.katex-display]:overflow-x-auto [&_.katex-display]:py-1", className)}
             isPathLike={looksLikeFilePath}
             onOpenPath={openPath}
             resolveImageSrc={resolveImageSrc}

@@ -4,8 +4,8 @@
 /**
  * [INPUT]: 依赖 AgentModel 的 sessionAtom 与 isStreamingAtom；依赖 ./acp-reducer 的 groupTimeline 与 copyableReplyIds；依赖 ./agentcontent 与 ./agenttoolcall 渲染条目；依赖 blocksToText 取复制文本与 CopyButton
  * [OUTPUT]: 导出 AgentMessages
- * [POS]: 渲染 Agent 时间线和可折叠工具循环。历史首屏定位末页，贴底时跟随内容高度变化。按视口双向分段挂载消息，测量行高并跟随末尾输出。左侧索引定位用户消息。每轮完成后可复制该轮最后一条助手消息。
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ * [POS]: 渲染 Agent 时间线和可折叠工具循环。历史首屏定位末页，贴底时跟随内容高度变化。虚拟列表只为屏外消息占位。可见行由浏览器按实际高度排列。用户气泡靠右，左侧索引定位用户消息。每轮完成后可复制该轮最后一条助手消息。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 
 import { CopyButton } from "@/app/element/copybutton";
@@ -123,7 +123,7 @@ const ItemView = memo(
         );
         if (item.kind === "user") {
             return (
-                <div data-user-message={item.id} className="flex justify-start text-left my-2">
+                <div data-user-message={item.id} className="flex justify-end text-left my-2">
                     <div className="max-w-[90%] rounded-lg bg-accent/15 border border-accent/30 px-3 py-2 text-[13px] text-primary">
                         <ContentBlocks blocks={item.blocks} plainText />
                     </div>
@@ -284,21 +284,26 @@ export const AgentMessages = memo(({ onContextMenu }: { onContextMenu?: (e: Reac
         paddingStart: 8,
         paddingEnd: 8,
         overscan: 6,
-        anchorTo: "end",
-        followOnAppend: true,
-        scrollEndThreshold: StickToBottomPx,
+        // 翻页时保留阅读位置。贴底时只由面板跟随实际内容高度。
+        anchorTo: pinned.current ? "start" : "end",
     });
-    const alignBottom = () => {
+    // 卡片折叠与流式文本换行会同时改变行高。只估算屏外空间，避免相邻行重叠。
+    const rows = list.getVirtualItems();
+    const paddingTop = rows[0]?.start ?? 0;
+    const paddingBottom = Math.max(0, list.getTotalSize() - (rows.at(-1)?.end ?? 0));
+    const alignBottom = useCallback(() => {
         const el = scrollRef.current;
-        if (el && pinned.current) el.scrollTop = el.scrollHeight;
-    };
+        if (el && pinned.current && el.scrollHeight - el.clientHeight - el.scrollTop > 1) {
+            el.scrollTop = el.scrollHeight;
+        }
+    }, []);
+    useLayoutEffect(alignBottom, [alignBottom, groups, isStreaming, rows]);
     useLayoutEffect(() => {
-        alignBottom();
         const observer = new ResizeObserver(alignBottom);
-        observer.observe(contentRef.current);
+        observer.observe(contentRef.current, { box: "border-box" });
         observer.observe(scrollRef.current);
         return () => observer.disconnect();
-    }, []);
+    }, [alignBottom]);
     const loadEarlier = () => {
         if (start > 0 && scrollRef.current?.scrollTop < 120 && pendingJump.current == null) {
             pinned.current = false;
@@ -349,13 +354,13 @@ export const AgentMessages = memo(({ onContextMenu }: { onContextMenu?: (e: Reac
                 onKeyDown={() => { pinned.current = false; }}
                 onContextMenu={onContextMenu}
             >
-                <div ref={contentRef} className="relative" style={{ height: list.getTotalSize() }}>
-                    {list.getVirtualItems().map(row => {
+                <div ref={contentRef} style={{ paddingTop, paddingBottom }}>
+                    {rows.map(row => {
                         const group = groups[start + row.index];
                         const isLive = isStreaming && row.index === count - 1;
                         return <div key={group.kind === "work" ? group.id : group.item.id}
                             data-index={row.index} ref={list.measureElement}
-                            className="absolute left-0 w-full flow-root" style={{ top: row.start }}>
+                            className="w-full flow-root">
                             {group.kind === "work"
                                 ? <WorkGroup group={group} active={isLive} expanded={expanded.current} />
                                 : <ItemView item={group.item} streaming={isLive} copyable={copyableIds.has(group.item.id)} />}
