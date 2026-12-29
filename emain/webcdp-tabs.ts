@@ -16,8 +16,9 @@ import { ElectronWshClient } from "./emain-wsh";
 
 type BrowserTab = { blockId: string; key: string; active: boolean; focused: boolean };
 const inputQueues = new WeakMap<BaseWindow, Promise<unknown>>();
+const lastFocusedGuests = new WeakMap<BaseWindow, number>();
 
-async function findBrowserTab(contents: Electron.WebContents, focus = false): Promise<BrowserTab> {
+async function findBrowserTab(contents: Electron.WebContents, focus = false, resetFocus = false): Promise<BrowserTab> {
     const host = contents.hostWebContents;
     if (!host || host.isDestroyed()) throw new Error("The Wave tab is closed.");
     const tab = await host.executeJavaScript(`(() => {
@@ -25,14 +26,27 @@ async function findBrowserTab(contents: Electron.WebContents, focus = false): Pr
             try {
                 if (guest.getWebContentsId() !== ${contents.id}) continue;
                 const active = !!guest.dataset.blockid;
-                if (${focus} && active && guest.getClientRects().length > 0 && document.activeElement !== guest) {
-                    guest.focus({ preventScroll: true });
+                const visible = active && guest.getClientRects().length > 0;
+                if (${focus} && visible) {
+                    if (${resetFocus}) {
+                        // 切换 guest 时先让 Chromium 离开前一个网页的焦点树。
+                        const body = document.body;
+                        const previousTabIndex = body.getAttribute("tabindex");
+                        body.tabIndex = -1;
+                        try {
+                            body.focus({ preventScroll: true });
+                        } finally {
+                            if (previousTabIndex == null) body.removeAttribute("tabindex");
+                            else body.setAttribute("tabindex", previousTabIndex);
+                        }
+                    }
+                    if (document.activeElement !== guest) guest.focus({ preventScroll: true });
                 }
                 return {
                     blockId: guest.dataset.browserBlock,
                     key: guest.dataset.browserTab,
                     active,
-                    focused: active && guest.getClientRects().length > 0 && document.activeElement === guest,
+                    focused: visible && document.activeElement === guest,
                 };
             } catch {}
         }
@@ -77,12 +91,14 @@ export async function withCdpTabFocus<T>(contents: Electron.WebContents, run: ()
     const previous = inputQueues.get(win);
     const input = (previous ?? Promise.resolve()).catch(() => {}).then(async () => {
         if (win.isDestroyed() || contents.isDestroyed()) throw new Error("The Wave tab is closed.");
-        if (win.activeTabView !== view) await win.setActiveTab(view.waveTabId, true);
+        const switchedWaveTab = win.activeTabView !== view;
+        if (switchedWaveTab) await win.setActiveTab(view.waveTabId, true);
+        const resetFocus = switchedWaveTab || lastFocusedGuests.get(win) !== contents.id;
         const runOnPage = () => {
-            contents.focus();
+            lastFocusedGuests.set(win, contents.id);
             return run();
         };
-        const tab = await findBrowserTab(contents, win.activeTabView === view);
+        const tab = await findBrowserTab(contents, win.activeTabView === view, resetFocus);
         if (tab.focused && win.activeTabView === view && !contents.isDestroyed()) return runOnPage();
         if (!tab.active) {
             await RpcApi.SetMetaCommand(ElectronWshClient, {
@@ -92,7 +108,7 @@ export async function withCdpTabFocus<T>(contents: Electron.WebContents, run: ()
         }
         // 等待 Wave 显示目标网页，再把焦点交给承载它的 WebView。
         for (let attempt = 0; attempt < 40 && !win.isDestroyed() && !contents.isDestroyed(); attempt++) {
-            if (win.activeTabView === view && (await findBrowserTab(contents, true)).focused &&
+            if (win.activeTabView === view && (await findBrowserTab(contents, true, resetFocus || !tab.active)).focused &&
                 win.activeTabView === view && !contents.isDestroyed()) {
                 return runOnPage();
             }

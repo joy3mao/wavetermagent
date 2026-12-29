@@ -231,7 +231,7 @@ playwright-cli -s=2b147139_T3 tab-new https://example.com
 playwright-cli -s=2b147139_T3 detach
 ```
 
-The endpoint serves `/json/version` and `/json/list` (also `/json`). The list includes page WebSocket URLs for the same Wave browser. Playwright can attach to a browser or page CDP session. Cookie commands use that browser's storage partition and include HttpOnly cookies in reads. The endpoint supports browser window lookup for its pages. Process-wide commands such as `SystemInfo.getInfo` are outside this bridge.
+The endpoint serves `/json/version` and `/json/list` (also `/json`). The list includes page WebSocket URLs for the same Wave browser. Playwright can attach to a browser or page CDP session. Cookie commands use that browser's storage partition and include HttpOnly cookies in reads. The endpoint supports browser window lookup for its pages. Process-wide commands such as `SystemInfo.getInfo` are outside this bridge. CDP keyboard input and clicks focus the target WebView before dispatch. If Wave cannot focus the page, the command returns an error.
 
 Quitting Wave retains browser settings and site data for saved Wave tabs. Closing a Wave tab clears its browser data and removes its partition directory once Chromium releases it. Browser clearing commands apply to the current browser.
 
