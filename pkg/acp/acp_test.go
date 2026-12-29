@@ -272,7 +272,7 @@ func TestAgentEnableRule(t *testing.T) {
 	}
 }
 
-func TestCloseTabOnlyClosesOwnedAgents(t *testing.T) {
+func TestWorkspaceDeletionClosesOnlyOwnedAgents(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	connect := func(tab string) *Connection {
@@ -287,8 +287,12 @@ func TestCloseTabOnlyClosesOwnedAgents(t *testing.T) {
 		t.Cleanup(c.Close)
 		return c
 	}
-	first, second, other := connect("closing"), connect("closing"), connect("open")
-	GetManager().CloseTab("closing")
+	first, second, other := connect("closing"), connect("also-closing"), connect("open")
+	release := GetManager().PreventTabConnections([]string{"closing", "also-closing"})
+	defer release()
+	if _, err := GetManager().Connect(ctx, AgentLaunchSpec{TabId: "closing"}); err == nil || !strings.Contains(err.Error(), "agent tab is closing") {
+		t.Fatalf("connection should be blocked during workspace deletion: %v", err)
+	}
 	for _, c := range []*Connection{first, second} {
 		select {
 		case <-c.driver.Done():

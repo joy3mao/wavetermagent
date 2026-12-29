@@ -3,7 +3,7 @@
 
 // [INPUT]: Codex App Server 的线程、模型、回合和审查接口。
 // [OUTPUT]: 新建 Full Access 会话、恢复历史、配置模型和上下文用量。
-// [POS]: codexDriver 的会话层，沿用 ACP 配置项与更新事件
+// [POS]: 历史列表优先读取 Codex 索引。会话层沿用 ACP 配置项与更新事件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 package acp
@@ -289,7 +289,7 @@ func (d *codexDriver) listSessions(ctx context.Context, p map[string]any) (any, 
 	if err := d.ensureProc(ctx, ""); err != nil {
 		return nil, err
 	}
-	params := map[string]any{}
+	params := map[string]any{"limit": 30}
 	for _, key := range []string{"cwd", "cursor"} {
 		if value := strField(p, key); value != "" {
 			params[key] = value
@@ -305,7 +305,26 @@ func (d *codexDriver) listSessions(ctx context.Context, p map[string]any) (any, 
 		} `json:"data"`
 		NextCursor string `json:"nextCursor"`
 	}
-	if err := d.callSetup(ctx, d.conn, codexMethodThreadList, params, &rsp); err != nil {
+	// 保存查询模式，继续分页时使用产生游标的同一种查询。
+	const scanCursorPrefix = "scan:"
+	cursor := strField(p, "cursor")
+	indexed := !strings.HasPrefix(cursor, scanCursorPrefix)
+	if indexed {
+		params["useStateDbOnly"] = true
+	} else {
+		params["cursor"] = strings.TrimPrefix(cursor, scanCursorPrefix)
+	}
+	err := d.callSetup(ctx, d.conn, codexMethodThreadList, params, &rsp)
+	if indexed && cursor == "" && ctx.Err() == nil {
+		var rpcErr *RpcError
+		unsupported := errors.As(err, &rpcErr) && rpcErr.Code == ErrCodeInvalidParams
+		if unsupported || (err == nil && len(rsp.Data) == 0 && rsp.NextCursor == "") {
+			indexed = false
+			delete(params, "useStateDbOnly")
+			err = d.callSetup(ctx, d.conn, codexMethodThreadList, params, &rsp)
+		}
+	}
+	if err != nil {
 		return nil, fmt.Errorf("codex thread/list: %w", err)
 	}
 	sessions := make([]any, 0, len(rsp.Data))
@@ -328,7 +347,11 @@ func (d *codexDriver) listSessions(ctx context.Context, p map[string]any) (any, 
 	}
 	result := map[string]any{"sessions": sessions}
 	if rsp.NextCursor != "" {
-		result["nextCursor"] = rsp.NextCursor
+		if indexed {
+			result["nextCursor"] = rsp.NextCursor
+		} else {
+			result["nextCursor"] = scanCursorPrefix + rsp.NextCursor
+		}
 	}
 	return result, nil
 }

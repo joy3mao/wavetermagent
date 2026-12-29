@@ -1,6 +1,13 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+/**
+ * [INPUT]: 读取区块标题栏元素声明。
+ * [OUTPUT]: 渲染标题栏元素与导航输入框。
+ * [POS]: 浏览器复用此渲染器，并通过元素引用挂载标签栏。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+
 import { Button } from "@/app/element/button";
 import {
     MetaKeyAtomFnType,
@@ -181,7 +188,7 @@ export function useTabBackground(
 
 export const Input = React.memo(
     ({ decl, className, preview }: { decl: HeaderInput; className: string; preview: boolean }) => {
-        const { value, ref, isDisabled, onChange, onKeyDown, onFocus, onBlur } = decl;
+        const { value, ref, placeholder, isDisabled, onChange, onKeyDown, onFocus, onBlur } = decl;
         return (
             <div className="input-wrapper">
                 <input
@@ -193,6 +200,7 @@ export const Input = React.memo(
                     disabled={isDisabled}
                     className={className}
                     value={value}
+                    placeholder={placeholder}
                     onChange={(e) => onChange(e)}
                     onKeyDown={(e) => onKeyDown(e)}
                     onFocus={(e) => onFocus(e)}
@@ -241,6 +249,7 @@ export const HeaderTextElem = React.memo(({ elem, preview }: { elem: HeaderElem;
     } else if (elem.elemtype == "div") {
         return (
             <div
+                ref={preview ? undefined : elem.ref}
                 className={clsx("block-frame-div", elem.className)}
                 onMouseOver={elem.onMouseOver}
                 onMouseOut={elem.onMouseOut}

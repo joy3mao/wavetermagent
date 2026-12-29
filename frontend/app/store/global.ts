@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 接收当前 Wave 标签页、区块布局和打开链接请求。
+// [OUTPUT]: 提供区块操作与网页打开入口。
+// [POS]: 网页请求交给服务端复用浏览器区块。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import {
@@ -396,6 +401,15 @@ async function createBlockSplitVertically(
 async function createBlock(blockDef: BlockDef, magnified = false, ephemeral = false): Promise<string> {
     const layoutModel = getLayoutModelForStaticTab();
     const rtOpts: RuntimeOpts = { termsize: { rows: 25, cols: 80 } };
+    const tabId = globalStore.get(atoms.staticTabId);
+    if (blockDef.meta?.view === "web" && tabId && !ephemeral && !isPreviewWindow()) {
+        const ref = await RpcApi.CreateBlockCommand(TabRpcClient, {
+            tabid: tabId, blockdef: blockDef, rtopts: rtOpts, magnified, focused: true,
+        });
+        const [, blockId] = WOS.splitORef(ref);
+        refocusNode(blockId);
+        return blockId;
+    }
     const blockId = await ObjectService.CreateBlock(blockDef, rtOpts);
     if (ephemeral) {
         layoutModel.newEphemeralNode(blockId);
@@ -516,20 +530,9 @@ function getLocalHostDisplayNameAtom(): Atom<string> {
     return LocalHostDisplayNameAtom;
 }
 
-/**
- * Open a link in a new window, or in a new web widget. The user can set all links to open in a new web widget using the `web:openlinksinternally` setting.
- * @param uri The link to open.
- * @param forceOpenInternally Force the link to open in a new web widget.
- */
 async function openLink(uri: string, forceOpenInternally = false) {
-    if (forceOpenInternally || globalStore.get(atoms.settingsAtom)?.["web:openlinksinternally"]) {
-        const blockDef: BlockDef = {
-            meta: {
-                view: "web",
-                url: uri,
-            },
-        };
-        await createBlock(blockDef);
+    if (/^https?:\/\//i.test(uri) || (forceOpenInternally && /^(file:|about:blank$)/i.test(uri))) {
+        await createBlock({ meta: { view: "web", url: uri } });
     } else {
         getApi().openExternal(uri);
     }

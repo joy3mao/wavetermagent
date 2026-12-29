@@ -27,7 +27,7 @@
 acptypes.ts: ACP 协议对象类型与面板的 `TimelineItem`、`SessionState`。字段名与协议逐字一致。 Codex 额度类型供连接状态使用。
 acp-reducer.ts: 纯函数。`applySessionUpdate` 折叠全部 `session/update` 类型；`tool_call_update` 按补丁合并，null 与缺省表示不变；`groupTimeline` 生成渲染分组。
 agent-session-storage.ts: 以 Wave 标签页 ID 为键。仅在 localStorage 保存 Agent ID、会话 ID 和目录。
-agent-model.ts: 首次初始化时恢复会话。从会话元数据或 TinyClaw 的 /cd 回执同步当前工作区。 `AgentModel` 单例，唯一状态源。切换时等待旧进程退出，再启动新连接。负责连接、会话的新建与重开、提示轮次与等待队列、输入历史（关闭 agent 即清空）、清屏、取消、权限应答、模式与配置项、附件。Codex 和 Claude Code 的账户额度归连接，切换会话保留。
+agent-model.ts: 首次初始化时恢复会话。从会话元数据或 TinyClaw 的 /cd 回执同步当前工作区。 `AgentModel` 单例，唯一状态源。切换时等待旧进程退出，再启动新连接。负责连接、会话的新建与重开、原生 Agent 会话就绪后预取历史首页、提示轮次与等待队列、输入历史（关闭 agent 即清空）、清屏、取消、权限应答、模式与配置项、附件。Codex 和 Claude Code 的账户额度归连接，切换会话保留。
 agent-model.test.ts: 覆盖标签页隔离、启动恢复、失败回退和切换竞态。等待队列的回归测试（环境模块全部 mock）：loop 中发出的消息排队、回合结束后按旧到新逐条提交、提交未成功时保留在队首、离开会话时清空。
 agent-fileopen.ts: 路径解析与"在 Wave 预览块中打开"。`withWorkingDir` 让新开的终端与文件浏览器落在会话目录；启动器与侧边栏小组件在创建块前调用它。
 agent-focus-utils.ts: 判定焦点与选区是否在面板内，`focusManager` 依赖它。
@@ -40,7 +40,8 @@ agentinfo.tsx: 头部下方的只读信息面板：agent 身份与版本、启�
 agentmessages.tsx: 时间线双向虚拟滚动。仅挂载视口与前后缓冲区。屏外行用上下内边距占位。可见行按文档流排列，卡片折叠时同步重排。贴底时面板在绘制前对齐底部。向上翻页时虚拟列表保留阅读位置。用户索引列表也按视口挂载。首次仅向虚拟列表提供最近 40 个时间线分组，向上接近页首时追加前一页。跨页定位直接纳入目标分组。跳到最新后随内容实测高度继续贴底，用户滚动时解除锁定。切换会话重建测量缓存。消息区左侧居中显示五个定位点，用户气泡靠右，气泡内文字左对齐，悬浮列表中的摘要左对齐，长文本在右侧省略，按消息 ID 滚动。 时间线视图，含 `WorkGroup` 折叠、贴底滚动、跳到开头与跳到最新的悬浮按钮（跳到最新会恢复跟随输出）。每轮完成后，悬停该轮最后一条助手消息即可复制。工具和通知不影响轮次边界。
 agent-math.ts: 在 Markdown 解析前统一公式分隔符。跳过代码和原生双美元符号公式。
 agent-math.test.tsx: 用 Streamdown 和 KaTeX 验证标题、表格、独立公式与原文保护。
-agentcontent.tsx: 先解析本地链接，再转换公式。五种 `ContentBlock` 的渲染，含 markdown、mermaid、图片与可点击的文件链接；`blocksToText` 把内容块折成可复制的纯文本（图片、音频折成占位标签）。
+agentcontent.test.tsx: 验证历史消息首次渲染就包含正文、表格和可见代码。
+agentcontent.tsx: 仅对生成中的消息使用流式解析。历史消息通过 WaveStreamdown 同步排版，虚拟列表首次测量即包含正文。代码高亮加载期间显示原文。先解析本地链接，再转换公式。五种 `ContentBlock` 的渲染，含 markdown、mermaid、图片与可点击的文件链接；`blocksToText` 把内容块折成可复制的纯文本（图片、音频折成占位标签）。
 agenttoolcall.tsx: 工具调用卡片，含 diff、内嵌终端输出、位置链接、原始输入输出。
 agentrequests.tsx: 渲染权限请求、elicitation 表单、认证提示与计划条。整组问题按题显示在标签页。切换保留答案。提交或取消应答一次。
 agentrequests.test.tsx: 验证多题表单的标签、初始面板和提交按钮。

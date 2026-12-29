@@ -1,6 +1,13 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+/**
+ * [INPUT]: 接收 Markdown 原文、流式解析标志和本地文件回调。
+ * [OUTPUT]: 导出 WaveStreamdown 和 Code，提供公式、图表和代码高亮。
+ * [POS]: 已完成的消息同步排版，避免虚拟列表测得空行。生成中的消息分块渲染。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+
 import { CopyButton } from "@/app/element/copybutton";
 import { IconButton } from "@/app/element/iconbutton";
 import { MermaidDiagram } from "@/app/element/mermaiddiagram";
@@ -81,17 +88,9 @@ function CodeHighlight({ className = "", lang, text }: { className?: string; lan
         };
     }, [text, lang, throttledHighlight]);
 
-    if (hasError) {
+    if (hasError || (!html && text)) {
         return (
             <code ref={codeRef} className={cn("font-mono text-[12px]", className)}>
-                {text}
-            </code>
-        );
-    }
-
-    if (!html && text) {
-        return (
-            <code ref={codeRef} className={cn("font-mono text-[12px] text-transparent", className)}>
                 {text}
             </code>
         );
@@ -349,6 +348,7 @@ export const WaveStreamdown = ({
 
     return (
         <Streamdown
+            mode={parseIncompleteMarkdown === false ? "static" : "streaming"}
             parseIncompleteMarkdown={parseIncompleteMarkdown}
             className={cn(
                 "wave-streamdown text-secondary [&>*:first-child]:mt-0 [&>*:first-child>*:first-child]:mt-0 space-y-2",

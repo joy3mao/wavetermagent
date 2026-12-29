@@ -8,12 +8,18 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 
+import { atoms } from "@/app/store/global";
+import { uiText } from "@/util/ui-language";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { memo, useState, type ReactNode } from "react";
 import { formatUsage, optionChoices, optionValueName, shouldShowModes, splitConfigOptions, usagePercent } from "./acp-reducer";
 import type { AcpConfigOption, AcpUsage, AgentRateLimits, AgentRateWindow } from "./acptypes";
 import { AgentModel, type AgentConnState } from "./agent-model";
+
+function useOptionText() {
+    return uiText(useAtomValue(atoms.fullConfigAtom)?.settings?.["app:uilanguage"]);
+}
 
 const ChipClass =
     "flex items-center gap-1.5 h-7 min-w-0 max-w-full px-2 rounded-md border border-zinc-700/70 bg-zinc-900/60 text-[12px] leading-none whitespace-nowrap transition-colors hover:border-zinc-500";
@@ -110,6 +116,7 @@ function SelectChip({ label, value, title, onChange, children }: SelectChipProps
 }
 
 function LabeledOption({ option }: { option: AcpConfigOption }) {
+    const t = useOptionText();
     const model = AgentModel.getInstance();
     if (option.type === "boolean") {
         return (
@@ -120,13 +127,13 @@ function LabeledOption({ option }: { option: AcpConfigOption }) {
                     checked={option.currentValue === true}
                     onChange={(e) => model.setConfigOption(option.id, e.target.checked)}
                 />
-                <span className={ChipLabelClass}>{optionLabel(option)}</span>
+                <span className={ChipLabelClass}>{t(optionLabel(option))}</span>
             </label>
         );
     }
     return (
         <SelectChip
-            label={optionLabel(option)}
+            label={t(optionLabel(option))}
             title={option.description}
             value={String(option.currentValue)}
             onChange={(value) => model.setConfigOption(option.id, value)}
@@ -139,10 +146,11 @@ function LabeledOption({ option }: { option: AcpConfigOption }) {
 type ChoiceColumnProps = { option: AcpConfigOption; value: string; onPick: (value: string) => void };
 
 function ChoiceColumn({ option, value, onPick }: ChoiceColumnProps) {
+    const t = useOptionText();
     return (
         <div className="flex-1 min-w-0 flex flex-col">
             <div className="px-3 py-2 text-[10px] uppercase tracking-wider text-muted border-b border-zinc-800 shrink-0">
-                {optionLabel(option)}
+                {t(optionLabel(option))}
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto p-1">
                 {optionChoices(option).map((choice) => {
@@ -215,6 +223,7 @@ function ModelPanel({ modelOption, thinkingOption, onClose }: ModelPanelProps) {
 type ModelButtonProps = { modelOption: AcpConfigOption; thinkingOption: AcpConfigOption };
 
 function ModelButton({ modelOption, thinkingOption }: ModelButtonProps) {
+    const t = useOptionText();
     const [open, setOpen] = useState(false);
     const present = [modelOption, thinkingOption].filter(Boolean);
     return (
@@ -224,7 +233,7 @@ function ModelButton({ modelOption, thinkingOption }: ModelButtonProps) {
                 className={cn(ChipClass, "cursor-pointer hover:bg-zinc-800/80", open && "border-accent")}
                 onClick={() => setOpen(!open)}
             >
-                <span className={ChipLabelClass}>{present.map(optionLabel).join(" · ")}</span>
+                <span className={ChipLabelClass}>{present.map((option) => t(optionLabel(option))).join(" · ")}</span>
                 <span className="truncate max-w-[220px] text-primary">{present.map(optionValueName).join(" · ")}</span>
                 <Chevron />
             </button>
@@ -236,13 +245,14 @@ function ModelButton({ modelOption, thinkingOption }: ModelButtonProps) {
 }
 
 function ContextUsage({ usage }: { usage: AcpUsage }) {
+    const t = useOptionText();
     const pct = usagePercent(usage);
     if (pct == null) {
         return null;
     }
     const high = pct >= UsageWarnPercent;
     return (
-        <OptionChip label="Context" title="Context window usage">
+        <OptionChip label={t("Context")} title={t("Context window usage")}>
             <span className={cn(MeterTrackClass, "w-14")}>
                 <span
                     className={cn("block h-full rounded-full transition-all", high ? "bg-yellow-400" : "bg-accent")}
@@ -319,6 +329,7 @@ function AgentLimits({
     onRetry: () => void;
     agentName: string;
 }) {
+    const t = useOptionText();
     const credits = limits?.credits;
     const balance = credits?.unlimited ? "Unlimited credits" : credits?.balance != null ? `${credits.balance} credits` : null;
     const hasLimits = limits?.primary != null || limits?.secondary != null || limits?.additional?.length > 0 || balance != null;
@@ -329,7 +340,7 @@ function AgentLimits({
             className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5"
             title={unavailable ? `${agentName} did not return account limits` : undefined}
         >
-            <span className={ChipLabelClass}>Limits</span>
+            <span className={ChipLabelClass}>{t("Limits")}</span>
             {hasLimits ? (
                 <>
                     {limits?.primary && <RateWindowChip window={limits.primary} fallback="Primary" tone="yellow" />}
@@ -363,11 +374,12 @@ export const AgentOptions = memo(() => {
     const status = useAtomValue(model.connAtom).status;
     const { modes, usage } = session;
     const { modelOption, thinkingOption, others } = splitConfigOptions(session);
+    const t = useOptionText();
     const modeLabel = agent?.type === "claude" ? "Permissions" : "Mode";
     return (
         <div className="flex items-center flex-wrap gap-1.5 min-w-0 flex-1">
             {shouldShowModes(session) && (
-                <SelectChip label={modeLabel} value={modes.currentModeId} onChange={(value) => model.setMode(value)}>
+                <SelectChip label={t(modeLabel)} value={modes.currentModeId} onChange={(value) => model.setMode(value)}>
                     {modes.availableModes.map((mode) => (
                         <option key={mode.id} value={mode.id} title={mode.description}>
                             {mode.name}

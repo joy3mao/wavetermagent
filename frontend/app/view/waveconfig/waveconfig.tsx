@@ -14,7 +14,8 @@ import type { ConfigFile, WaveConfigViewModel } from "@/app/view/waveconfig/wave
 import type { WaveConfigEnv } from "@/app/view/waveconfig/waveconfigenv";
 import { useWaveEnv } from "@/app/waveenv/waveenv";
 import { adaptFromReactOrNativeKeyEvent, checkKeyPressed, keydownWrapper } from "@/util/keyutil";
-import { cn } from "@/util/util";
+import { uiText } from "@/util/ui-language";
+import { cn, fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import type * as MonacoTypes from "monaco-editor";
 import { memo, useCallback, useEffect } from "react";
@@ -26,6 +27,7 @@ interface ConfigSidebarProps {
 const ConfigSidebar = memo(({ model }: ConfigSidebarProps) => {
     const selectedFile = useAtomValue(model.selectedFileAtom);
     const setIsMenuOpen = useSetAtom(model.isMenuOpenAtom);
+    const t = uiText(useAtomValue(model.env.atoms.fullConfigAtom)?.settings?.["app:uilanguage"]);
     const configFiles = model.getConfigFiles();
     const deprecatedConfigFiles = model.getDeprecatedConfigFiles();
     const configErrorFiles = useAtomValue(model.configErrorFilesAtom);
@@ -40,7 +42,7 @@ const ConfigSidebar = memo(({ model }: ConfigSidebarProps) => {
     return (
         <div className="flex flex-col w-48 border-r border-border @w600:h-full @max-w600:absolute @max-w600:left-0.5 @max-w600:top-0 @max-w600:bottom-0.5 @max-w600:z-10 @max-w600:bg-background @max-w600:shadow-xl @max-w600:rounded-bl">
             <div className="flex items-center justify-between px-4 py-2 border-b border-border @w600:hidden">
-                <span className="font-semibold">Config Files</span>
+                <span className="font-semibold">{t("Config Files")}</span>
                 <button
                     onClick={() => setIsMenuOpen(false)}
                     className="hover:bg-secondary/50 rounded p-1 cursor-pointer transition-colors"
@@ -57,14 +59,14 @@ const ConfigSidebar = memo(({ model }: ConfigSidebarProps) => {
                     }`}
                 >
                     <div className="flex items-center gap-1">
-                        <div className="whitespace-nowrap overflow-hidden text-ellipsis flex-1">{file.name}</div>
+                        <div className="whitespace-nowrap overflow-hidden text-ellipsis flex-1">{t(file.name)}</div>
                         {configErrorFiles.has(file.path) && (
                             <i className="fa fa-solid fa-circle-exclamation text-error text-[14px] shrink-0" />
                         )}
                     </div>
                     {file.description && (
                         <div className="text-xs text-muted mt-0.5 whitespace-nowrap overflow-hidden text-ellipsis">
-                            {file.description}
+                            {t(file.description)}
                         </div>
                     )}
                 </div>
@@ -80,7 +82,7 @@ const ConfigSidebar = memo(({ model }: ConfigSidebarProps) => {
                             }`}
                         >
                             <div className="flex items-center gap-2 overflow-hidden">
-                                <span className="text-secondary truncate">{file.name}</span>
+                                <span className="text-secondary truncate">{t(file.name)}</span>
                                 <span
                                     className={`text-xs px-1.5 py-0.5 rounded shrink-0 ${
                                         selectedFile?.path === file.path
@@ -88,7 +90,7 @@ const ConfigSidebar = memo(({ model }: ConfigSidebarProps) => {
                                             : "text-muted-foreground/70 bg-secondary/30"
                                     }`}
                                 >
-                                    deprecated
+                                    {t("deprecated")}
                                 </span>
                                 {configErrorFiles.has(file.path) && (
                                     <i className="fa fa-solid fa-circle-exclamation text-error text-[14px] ml-auto shrink-0" />
@@ -116,6 +118,8 @@ const WaveConfigView = memo(({ blockId, model }: ViewComponentProps<WaveConfigVi
     const hasChanges = useAtomValue(model.hasEditedAtom);
     const [activeTab, setActiveTab] = useAtom(model.activeTabAtom);
     const fullConfig = useAtomValue(env.atoms.fullConfigAtom);
+    const language = fullConfig?.settings?.["app:uilanguage"] === "zh-CN" ? "zh-CN" : "en";
+    const t = uiText(language);
     const configErrors = fullConfig?.configerrors;
 
     const handleContentChange = useCallback(
@@ -192,10 +196,10 @@ const WaveConfigView = memo(({ blockId, model }: ViewComponentProps<WaveConfigVi
                                         <i className="fa fa-bars" />
                                     </button>
                                     <div className="text-lg font-semibold whitespace-nowrap shrink-0">
-                                        {selectedFile.name}
+                                        {t(selectedFile.name)}
                                     </div>
                                     {selectedFile.docsUrl && (
-                                        <Tooltip content="View documentation">
+                                        <Tooltip content={t("View documentation")}>
                                             <a
                                                 href={`${selectedFile.docsUrl}?ref=waveconfig`}
                                                 target="_blank"
@@ -215,7 +219,7 @@ const WaveConfigView = memo(({ blockId, model }: ViewComponentProps<WaveConfigVi
                                         <>
                                             {hasChanges && (
                                                 <span className="text-xs text-warning pb-0.5 @max-w450:hidden">
-                                                    Unsaved changes
+                                                    {t("Unsaved changes")}
                                                 </span>
                                             )}
                                             <Tooltip content={saveTooltip} placement="bottom" divClassName="shrink-0">
@@ -228,13 +232,31 @@ const WaveConfigView = memo(({ blockId, model }: ViewComponentProps<WaveConfigVi
                                                             : "bg-accent/80 text-primary hover:bg-accent cursor-pointer"
                                                     }`}
                                                 >
-                                                    {isSaving ? "Saving..." : "Save"}
+                                                    {t(isSaving ? "Saving..." : "Save")}
                                                 </button>
                                             </Tooltip>
                                         </>
                                     )}
                                 </div>
                             </div>
+                            {selectedFile.path === "settings.json" && (
+                                <label className="flex items-center gap-3 border-b border-border px-4 py-2">
+                                    <span>{t("UI Language")}</span>
+                                    <select className="rounded border border-border bg-panel px-2 py-1"
+                                        value={language} disabled={hasChanges || isSaving}
+                                        onChange={(event) => {
+                                            const value = event.currentTarget.value;
+                                            fireAndForget(async () => {
+                                                if (await model.saveBaseConfigValue("app:uilanguage", value)) {
+                                                    await model.loadFile(selectedFile);
+                                                }
+                                            });
+                                        }}>
+                                        <option value="en">English</option>
+                                        <option value="zh-CN">简体中文</option>
+                                    </select>
+                                </label>
+                            )}
                             {selectedFile.visualComponent && selectedFile.hasJsonView && (
                                 <div className="flex gap-0 border-b border-border">
                                     <button
@@ -250,7 +272,7 @@ const WaveConfigView = memo(({ blockId, model }: ViewComponentProps<WaveConfigVi
                                                 : "bg-transparent hover:bg-hover"
                                         )}
                                     >
-                                        Visual
+                                        {t("Visual")}
                                     </button>
                                     {/* No guard needed: visual tab saves changes immediately via RPC */}
                                     <button
@@ -291,7 +313,7 @@ const WaveConfigView = memo(({ blockId, model }: ViewComponentProps<WaveConfigVi
                             <div className="flex-1 min-h-0">
                                 {isLoading ? (
                                     <div className="flex items-center justify-center h-full text-muted-foreground">
-                                        Loading...
+                                        {t("Loading...")}
                                     </div>
                                 ) : selectedFile.visualComponent &&
                                   (!selectedFile.hasJsonView || activeTab === "visual") ? (

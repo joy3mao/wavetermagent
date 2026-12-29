@@ -18,7 +18,7 @@ Agent Client Protocol 的 client 端实现。wavesrv 用它启动 agent 子进�
 
 acptypes.go: 协议词汇表。方法名、停止原因、错误码常量；JSON-RPC 信封；后端自己要解析的请求响应结构。`RpcError.Error()` 把错误码写进文本，前端据此识别 auth_required。
 acpconn.go: 传输层 `Conn`。一行一条 JSON；响应按 id 配对；通知同步分发，请求异步处理。`Close` 先关 stdin，2 秒后强杀。
-acpmanager.go: `connectionManager` 单例、`agentDriver` 接口与 `Connection`。按 agent 类型选择驱动，执行 initialize 握手并声明 client 能力；把权限与 elicitation 请求挂起，等待 `RespondRequest`；会话取消时把挂起请求以 cancelled 收尾。
+acpmanager.go: 工作区删除时锁定所属标签页的新连接，并等待已有进程退出。 `connectionManager` 单例、`agentDriver` 接口与 `Connection`。按 agent 类型选择驱动，执行 initialize 握手并声明 client 能力；把权限与 elicitation 请求挂起，等待 `RespondRequest`；会话取消时把挂起请求以 cancelled 收尾。
 acpfs.go: client 文件能力，`fs/read_text_file` 与 `fs/write_text_file`。
 acpterminal.go: client 终端能力，`terminal/*` 五个方法与输出截断。
 acpenv.go: 进程环境。从登录交互 shell 解析一次 `PATH`，用于查找 agent 可执行文件并注入子进程。还提供启用规则 `AgentEnabled`（显式设置优先；未设置时启用，Claude 原生驱动则取决于 CLI 是否已安装）与安装检测 `CommandExists`。
@@ -31,8 +31,8 @@ codexlimits.go: 查询 Codex 主额度窗口和余额。将账户增量合并到
 codexdriver_test.go: 验证 Codex 默认权限、账户额度、MCP 调用详情和会话协议转换。
 codexoptions.go: 将权限档位映射到 Codex 线程设置。读取工作目录的技能并生成斜杠命令。将技能路径随提示提交给 Codex。
 codexelicitation.go: 将 Codex 的用户选择、MCP 表单与链接提示、单轮权限审批转成面板可答复的请求。
-codexsession.go: Codex 新线程以 Full Access 启动。此层负责恢复、历史回放与删除（通过 `thread/delete`）。使用线程返回的工作目录，通过 `model/list` 提供模型与思考强度，从 `thread/tokenUsage/updated` 更新上下文用量。斜杠命令与普通提示一起经过会话队列。协作模式从 `collaborationMode/list` 读取，并随下一轮 `turn/start` 提交。另一个 Codex 进程持有写入权时用 `thread/read` 读取历史，重试加载时重新申请写入权。`model/list` 与 `collaborationMode/list` 带超时：app-server 不答时先复查登录状态再给出可操作的报错。
-claudetranslate.go: Claude 原生驱动的纯翻译层。工具调用转 ACP `tool_call`（含 diff 与位置）、提示内容转 Claude 内容块、`~/.claude/projects` 下会话记录的列出（可跨全部项目）、回放与删除（连同旁边的子 agent 记录目录；会话 ID 先校验，因为它会成为路径的一部分）。实时流与历史回放共用它。
+codexsession.go: Codex 新线程以 Full Access 启动。历史列表优先查询 Codex 本地索引。空索引或旧协议使用普通查询。此层负责恢复、历史回放与删除（通过 `thread/delete`）。使用线程返回的工作目录，通过 `model/list` 提供模型与思考强度，从 `thread/tokenUsage/updated` 更新上下文用量。斜杠命令与普通提示一起经过会话队列。协作模式从 `collaborationMode/list` 读取，并随下一轮 `turn/start` 提交。另一个 Codex 进程持有写入权时用 `thread/read` 读取历史，重试加载时重新申请写入权。`model/list` 与 `collaborationMode/list` 带超时：app-server 不答时先复查登录状态再给出可操作的报错。
+claudetranslate.go: Claude 原生驱动的纯翻译层。工具调用转 ACP `tool_call`（含 diff 与位置）、提示内容转 Claude 内容块、`~/.claude/projects` 下会话记录的列出（可跨全部项目。列表复用目录项元数据，仅读日志首尾）、回放与删除（连同旁边的子 agent 记录目录；会话 ID 先校验，因为它会成为路径的一部分）。实时流与历史回放共用它。
 claude_test.go: 假 `claude` CLI 驱动的整轮测试，以及翻译与会话记录的单元测试。
 acp_test.go: 集成测试。测试二进制自身充当假 agent，覆盖握手、会话、流式通知、文件、终端、权限。
 

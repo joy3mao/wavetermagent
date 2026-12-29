@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { recordTEvent } from "@/app/store/global";
+import { openLink, recordTEvent } from "@/app/store/global";
 import { TermViewModel } from "@/app/view/term/term-model";
 import { useWaveEnv } from "@/app/waveenv/waveenv";
 import * as util from "@/util/util";
@@ -26,11 +26,10 @@ function isTermViewModel(viewModel: ViewModel): viewModel is TermViewModel {
 }
 
 function LearnMoreButton() {
-    const waveEnv = useWaveEnv<BlockEnv>();
     return (
         <button
             className="text-muted text-xs hover:underline cursor-pointer text-left"
-            onClick={() => waveEnv.electron.openExternal("https://docs.waveterm.dev/durable-sessions")}
+            onClick={() => openLink("https://docs.waveterm.dev/durable-sessions")}
         >
             Learn More
         </button>

@@ -1,6 +1,13 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+/**
+ * [INPUT]: 声明界面和客户端共享类型。
+ * [OUTPUT]: 提供全局 TypeScript 类型。
+ * [POS]: 标题栏元素支持输入提示及浏览器标签挂载引用。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+
 import type { WaveEnv } from "@/app/waveenv/waveenv";
 import { type Placement } from "@floating-ui/react";
 import type * as jotai from "jotai";
@@ -228,6 +235,7 @@ declare global {
 
     type HeaderInput = {
         elemtype: "input";
+        placeholder?: string;
         value: string;
         className?: string;
         isDisabled?: boolean;
@@ -240,6 +248,7 @@ declare global {
 
     type HeaderDiv = {
         elemtype: "div";
+        ref?: React.Ref<HTMLDivElement>;
         className?: string;
         children: HeaderElem[];
         onMouseOver?: (e: React.MouseEvent<any>) => void;

@@ -3,7 +3,7 @@
 //
 // [INPUT]: 读取工作区配置与持久化对象。
 // [OUTPUT]: 提供工作区与标签页生命周期操作。
-// [POS]: 创建首个标签页时直接应用初始布局。
+// [POS]: 新工作区使用独立标签页。删除前等待该工作区的 Agent 退出。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 package wcore
@@ -126,8 +126,8 @@ func UpdateWorkspace(ctx context.Context, workspaceId string, name string, icon 
 func DeleteWorkspace(ctx context.Context, workspaceId string, force bool) (bool, string, error) {
 	log.Printf("DeleteWorkspace %s\n", workspaceId)
 	workspace, err := wstore.DBMustGet[*waveobj.Workspace](ctx, workspaceId)
-	if err != nil && wstore.ErrNotFound == err {
-		return true, "", fmt.Errorf("workspace already deleted %w", err)
+	if err != nil {
+		return wstore.ErrNotFound == err, "", fmt.Errorf("get workspace for deletion: %w", err)
 	}
 	// @jalileh list needs to be saved early on i assume
 	workspaces, err := ListWorkspaces(ctx)
@@ -139,6 +139,9 @@ func DeleteWorkspace(ctx context.Context, workspaceId string, force bool) (bool,
 		log.Printf("Ignoring DeleteWorkspace for workspace %s as it is named\n", workspaceId)
 		return false, "", nil
 	}
+
+	release := acp.GetManager().PreventTabConnections(workspace.TabIds)
+	defer release()
 
 	for _, tabId := range workspace.TabIds {
 		log.Printf("deleting tab %s\n", tabId)

@@ -3,7 +3,7 @@
 
 // [INPUT]: 读取 Electron 标签页与 Web 区块会话。
 // [OUTPUT]: 创建与缓存工作区标签页视图。
-// [POS]: 分派网页开窗，并为延迟导航保留窗口句柄。
+// [POS]: 将网页导航交给当前标签页的浏览器。为延迟导航和表单保留原生窗口。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { getWaveWebSession } from "./webproxy";
@@ -318,8 +318,17 @@ export async function getOrCreateWebViewForTab(waveWindowId: string, tabId: stri
     tabView.lastUsedTs = Date.now();
     setWaveTabView(tabId, tabView);
     tabView.waveTabId = tabId;
-    tabView.webContents.on("will-navigate", shNavHandler);
-    tabView.webContents.on("will-frame-navigate", shFrameNavHandler);
+    const openWebUrl = (url: string) => {
+        if (/^https?:\/\//i.test(url)) {
+            void RpcApi.CreateBlockCommand(ElectronWshClient, {
+                tabid: tabId, blockdef: { meta: { view: "web", url } }, focused: true,
+            }).catch((err) => console.error("Could not open browser tab", err));
+        } else if (url.startsWith("file://")) {
+            void shell.openExternal(url);
+        }
+    };
+    tabView.webContents.on("will-navigate", (event, url) => shNavHandler(event, url, openWebUrl));
+    tabView.webContents.on("will-frame-navigate", (event) => shFrameNavHandler(event, openWebUrl));
     tabView.webContents.on("did-attach-webview", (event, wc) => {
         wc.setWindowOpenHandler((details) => {
             if (wc == null || wc.isDestroyed() || tabView.webContents == null || tabView.webContents.isDestroyed()) {
@@ -334,7 +343,7 @@ export async function getOrCreateWebViewForTab(waveWindowId: string, tabId: stri
                     },
                 };
             }
-            tabView.webContents.send("webview-new-window", wc.id, details);
+            openWebUrl(details.url);
             return { action: "deny" };
         });
     });
@@ -357,12 +366,8 @@ export async function getOrCreateWebViewForTab(waveWindowId: string, tabId: stri
             }
         }
     });
-    tabView.webContents.setWindowOpenHandler(({ url, frameName }) => {
-        if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("file://")) {
-            console.log("openExternal fallback", url);
-            shell.openExternal(url);
-        }
-        console.log("window-open denied", url);
+    tabView.webContents.setWindowOpenHandler(({ url }) => {
+        openWebUrl(url);
         return { action: "deny" };
     });
     tabView.webContents.on("blur", () => {

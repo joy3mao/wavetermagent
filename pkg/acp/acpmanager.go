@@ -89,24 +89,19 @@ type Connection struct {
 }
 
 type connectionManager struct {
-	lock  sync.Mutex
-	conns map[string]*Connection
+	lock        sync.Mutex
+	conns       map[string]*Connection
+	blockedTabs map[string]int
 }
 
 var defaultManager = makeConnectionManager()
 
 func makeConnectionManager() *connectionManager {
-	return &connectionManager{conns: make(map[string]*Connection)}
+	return &connectionManager{conns: make(map[string]*Connection), blockedTabs: make(map[string]int)}
 }
 
 func GetManager() *connectionManager {
 	return defaultManager
-}
-
-func (m *connectionManager) addConn(c *Connection) {
-	m.lock.Lock()
-	defer m.lock.Unlock()
-	m.conns[c.ConnId] = c
 }
 
 func (m *connectionManager) removeConn(connId string) {
@@ -129,6 +124,39 @@ func (m *connectionManager) CloseTab(tabId string) {
 	}
 }
 
+// PreventTabConnections closes and waits for all agents before a workspace is removed.
+func (m *connectionManager) PreventTabConnections(tabIDs []string) func() {
+	m.lock.Lock()
+	ownedIDs := make(map[string]bool, len(tabIDs))
+	for _, id := range tabIDs {
+		ownedIDs[id] = true
+		m.blockedTabs[id]++
+	}
+	var owned []*Connection
+	for _, conn := range m.conns {
+		if ownedIDs[conn.tabId] {
+			owned = append(owned, conn)
+		}
+	}
+	m.lock.Unlock()
+	for _, conn := range owned {
+		conn.Close()
+	}
+	for _, conn := range owned {
+		conn.driver.WaitForExit()
+	}
+	return func() {
+		m.lock.Lock()
+		defer m.lock.Unlock()
+		for _, id := range tabIDs {
+			m.blockedTabs[id]--
+			if m.blockedTabs[id] == 0 {
+				delete(m.blockedTabs, id)
+			}
+		}
+	}
+}
+
 func (m *connectionManager) GetConn(connId string) (*Connection, error) {
 	m.lock.Lock()
 	defer m.lock.Unlock()
@@ -148,6 +176,17 @@ func (m *connectionManager) Connect(ctx context.Context, spec AgentLaunchSpec) (
 		terminals: makeTerminalStore(),
 		pending:   make(map[string]*pendingClientRequest),
 	}
+	m.lock.Lock()
+	if m.blockedTabs[spec.TabId] != 0 {
+		m.lock.Unlock()
+		return nil, fmt.Errorf("agent tab is closing: %s", spec.TabId)
+	}
+	if spec.ValidateOwner != nil {
+		if err := spec.ValidateOwner(ctx); err != nil {
+			m.lock.Unlock()
+			return nil, fmt.Errorf("agent tab unavailable: %w", err)
+		}
+	}
 	var err error
 	switch spec.Kind {
 	case AgentKindClaude:
@@ -158,16 +197,12 @@ func (m *connectionManager) Connect(ctx context.Context, spec AgentLaunchSpec) (
 		c.driver, err = c.startAcpProcess(spec)
 	}
 	if err != nil {
+		m.lock.Unlock()
 		return nil, err
 	}
-	m.addConn(c)
-	go c.watchClose()
-	if spec.ValidateOwner != nil {
-		if err := spec.ValidateOwner(ctx); err != nil {
-			c.Close()
-			return nil, fmt.Errorf("agent tab unavailable: %w", err)
-		}
-	}
+	m.conns[c.ConnId] = c
+	m.lock.Unlock()
+	go c.watchClose(m)
 
 	var initRsp InitializeResponse
 	initReq := InitializeRequest{
@@ -212,11 +247,12 @@ func (c *Connection) startAcpProcess(spec AgentLaunchSpec) (agentDriver, error) 
 	return conn, nil
 }
 
-func (c *Connection) watchClose() {
+func (c *Connection) watchClose(manager *connectionManager) {
 	<-c.driver.Done()
 	c.terminals.releaseAll()
 	c.failAllPending()
-	GetManager().removeConn(c.ConnId)
+	c.driver.WaitForExit()
+	manager.removeConn(c.ConnId)
 	publishEvent(AcpEvent{ConnId: c.ConnId, Kind: EventKindClosed})
 }
 

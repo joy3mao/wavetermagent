@@ -1,6 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { uiText } from "@/util/ui-language";
 import { withWorkingDir } from "@/app/agentpanel/agent-fileopen";
 import { AgentModel } from "@/app/agentpanel/agent-model";
 import { Tooltip } from "@/app/element/tooltip";
@@ -258,6 +259,7 @@ const AppsFloatingWindow = memo(({ isOpen, onClose, referenceElement }: Floating
 const SettingsFloatingWindow = memo(
     ({ isOpen, onClose, referenceElement, hasConfigErrors }: FloatingWindowPropsType) => {
         const env = useWaveEnv<WidgetsEnv>();
+        const t = uiText(useAtomValue(env.atoms.fullConfigAtom)?.settings?.["app:uilanguage"]);
         const { refs, floatingStyles, context } = useFloating({
             open: isOpen,
             onOpenChange: onClose,
@@ -356,7 +358,7 @@ const SettingsFloatingWindow = memo(
                             <div className="text-lg w-5 flex justify-center">
                                 <i className={makeIconClass(item.icon, false)}></i>
                             </div>
-                            <div className="text-sm whitespace-nowrap">{item.label}</div>
+                            <div className="text-sm whitespace-nowrap">{t(item.label)}</div>
                             {item.hasError && (
                                 <i className="fa fa-solid fa-circle-exclamation text-error text-[14px] ml-auto"></i>
                             )}

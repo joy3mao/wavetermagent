@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // [INPUT]: 依赖 Claude Code CLI 的消息形状（tool_use、tool_result、内容块）与它写在 ~/.claude/projects 下的会话记录文件
-// [OUTPUT]: 提供 Claude 工具调用到 ACP tool_call 的翻译、ACP 提示内容到 Claude 内容块的翻译、会话记录的列出与回放
+// [OUTPUT]: 翻译 Claude 内容块。列表仅读会话首尾取摘要，完整回放逐行读日志。
 // [POS]: acp 包中 Claude 原生驱动的纯翻译层。不启动进程、不持有状态；claudedriver 的实时流与历史回放共用这里的同一套翻译，保证两条路径渲染一致
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,6 +26,7 @@ const (
 	maxToolResultChars = 20000
 	maxListedSessions  = 50
 	maxTitleChars      = 80
+	claudeSummaryBytes = 128 * 1024
 )
 
 var (
@@ -318,10 +320,16 @@ type claudeSessionSummary struct {
 }
 
 // summarizeClaudeSession reads a transcript's title (the generated one, else the first user prompt) and its directory.
-func summarizeClaudeSession(path string) claudeSessionSummary {
+func summarizeClaudeSession(path string, size int64) claudeSessionSummary {
+	file, err := os.Open(path)
+	if err != nil {
+		return claudeSessionSummary{}
+	}
+	defer file.Close()
+
 	var summary claudeSessionSummary
 	firstPrompt := ""
-	forEachTranscriptLine(path, func(line []byte) {
+	consumeLine := func(line []byte) {
 		isTitle := bytes.Contains(line, []byte(`"ai-title"`))
 		needsUser := (firstPrompt == "" || summary.cwd == "") && bytes.Contains(line, []byte(`"type":"user"`))
 		if !isTitle && !needsUser {
@@ -351,7 +359,27 @@ func summarizeClaudeSession(path string) claudeSessionSummary {
 		if userTextIsVisible(text) {
 			firstPrompt = truncateRunes(strings.SplitN(strings.TrimSpace(text), "\n", 2)[0], maxTitleChars)
 		}
-	})
+	}
+	if size <= 2*claudeSummaryBytes {
+		data, _ := io.ReadAll(io.LimitReader(file, 2*claudeSummaryBytes))
+		for _, line := range bytes.Split(data, []byte{'\n'}) {
+			consumeLine(line)
+		}
+	} else {
+		head, _ := io.ReadAll(io.LimitReader(file, claudeSummaryBytes))
+		if end := bytes.LastIndexByte(head, '\n'); end >= 0 {
+			for _, line := range bytes.Split(head[:end], []byte{'\n'}) {
+				consumeLine(line)
+			}
+		}
+		// 头部取首个用户提示和目录。末尾的最新标题覆盖头部标题。
+		tail, _ := io.ReadAll(io.NewSectionReader(file, size-claudeSummaryBytes, claudeSummaryBytes))
+		if start := bytes.IndexByte(tail, '\n'); start >= 0 {
+			for _, line := range bytes.Split(tail[start+1:], []byte{'\n'}) {
+				consumeLine(line)
+			}
+		}
+	}
 	if summary.title == "" {
 		summary.title = firstPrompt
 	}
@@ -360,22 +388,39 @@ func summarizeClaudeSession(path string) claudeSessionSummary {
 
 // claudeListSessions lists stored sessions, newest first. An empty cwd lists every project.
 func claudeListSessions(cwd string) []any {
-	pattern := filepath.Join(claudeConfigDir(), "projects", "*", "*.jsonl")
-	if cwd != "" {
-		pattern = filepath.Join(claudeProjectDir(cwd), "*.jsonl")
-	}
-	paths, _ := filepath.Glob(pattern)
 	type sessionFile struct {
 		path    string
 		modTime time.Time
+		size    int64
 	}
 	var files []sessionFile
-	for _, path := range paths {
-		info, err := os.Stat(path)
-		if err != nil || info.Size() == 0 {
-			continue
+	addProject := func(dir string) {
+		entries, _ := os.ReadDir(dir)
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
+				continue
+			}
+			path := filepath.Join(dir, entry.Name())
+			info, err := entry.Info()
+			if entry.Type()&os.ModeSymlink != 0 {
+				info, err = os.Stat(path)
+			}
+			if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+				continue
+			}
+			files = append(files, sessionFile{path, info.ModTime(), info.Size()})
 		}
-		files = append(files, sessionFile{path, info.ModTime()})
+	}
+	if cwd != "" {
+		addProject(claudeProjectDir(cwd))
+	} else {
+		root := filepath.Join(claudeConfigDir(), "projects")
+		projects, _ := os.ReadDir(root)
+		for _, project := range projects {
+			if project.IsDir() || project.Type()&os.ModeSymlink != 0 {
+				addProject(filepath.Join(root, project.Name()))
+			}
+		}
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].modTime.After(files[j].modTime) })
 	if len(files) > maxListedSessions {
@@ -383,7 +428,7 @@ func claudeListSessions(cwd string) []any {
 	}
 	sessions := make([]any, 0, len(files))
 	for _, f := range files {
-		summary := summarizeClaudeSession(f.path)
+		summary := summarizeClaudeSession(f.path, f.size)
 		if summary.title == "" {
 			continue
 		}

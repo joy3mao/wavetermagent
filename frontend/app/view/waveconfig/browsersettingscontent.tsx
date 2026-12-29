@@ -7,6 +7,7 @@
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import type { WaveConfigViewModel } from "@/app/view/waveconfig/waveconfig-model";
+import { uiText, type UiText } from "@/util/ui-language";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { memo, useState } from "react";
@@ -51,8 +52,9 @@ const TextSetting = memo(({ value, placeholder, onCommit }: TextSettingProps) =>
 });
 TextSetting.displayName = "TextSetting";
 
-function HeaderEditor({ title, headers, save }: {
+function HeaderEditor({ title, headers, save, t }: {
     title: string;
+    t: UiText;
     headers?: Record<string, string>;
     save: (values: Record<string, string>) => Promise<boolean>;
 }) {
@@ -67,15 +69,15 @@ function HeaderEditor({ title, headers, save }: {
             <legend className="text-lg font-semibold">{title}</legend>
             {rows.map(([name, value], i) => (
                 <div key={i} className="flex items-center gap-2">
-                    <input className={InputClassName} aria-label="Header name" placeholder="Name" value={name}
+                    <input className={InputClassName} aria-label="Header name" placeholder={t("Name")} value={name}
                         onChange={e => setDraft(rows.map((row, j) => i === j ? [e.target.value, value] : row))} />
-                    <input className={InputClassName} aria-label="Header value" placeholder="Value" value={value}
+                    <input className={InputClassName} aria-label="Header value" placeholder={t("Value")} value={value}
                         onChange={e => setDraft(rows.map((row, j) => i === j ? [name, e.target.value] : row))} />
-                    <button onClick={() => setDraft(rows.filter((_, j) => i !== j))}>Remove</button>
+                    <button onClick={() => setDraft(rows.filter((_, j) => i !== j))}>{t("Remove")}</button>
                 </div>
             ))}
             <div className="flex gap-4">
-                <button onClick={() => setDraft([...rows, ["", ""]])}>Add header</button>
+                <button onClick={() => setDraft([...rows, ["", ""]])}>{t("Add header")}</button>
                 {draft && <button disabled={invalid} onClick={async () => {
                     setSaving(true);
                     try {
@@ -83,9 +85,9 @@ function HeaderEditor({ title, headers, save }: {
                     } finally {
                         setSaving(false);
                     }
-                }}>Save</button>}
+                }}>{t("Save")}</button>}
             </div>
-            {invalid && <div className="text-sm text-secondary">Enter a unique HTTP header name and a valid single-line value.</div>}
+            {invalid && <div className="text-sm text-secondary">{t("Enter a unique HTTP header name and a valid single-line value.")}</div>}
         </fieldset>
     );
 }
@@ -97,6 +99,7 @@ interface BrowserSettingsContentProps {
 export const BrowserSettingsContent = memo(({ model }: BrowserSettingsContentProps) => {
     const fullConfig = useAtomValue(model.env.atoms.fullConfigAtom);
     const settings = fullConfig?.settings;
+    const t = uiText(settings?.["app:uilanguage"]);
     const proxyMode = settings?.["web:proxymode"] || "system";
     const cdpEnabled = settings?.["web:cdpenabled"] ?? false;
     const cdpPort = settings?.["web:cdpport"] ?? 9222;
@@ -109,22 +112,21 @@ export const BrowserSettingsContent = memo(({ model }: BrowserSettingsContentPro
     return (
         <div className="flex flex-col h-full overflow-y-auto gap-8 p-6 max-w-2xl [&>*]:shrink-0">
             <div className="text-sm text-muted-foreground">
-                Changes apply to all Web blocks as soon as they are saved. Changing the CDP port disconnects attached
-                clients.
+                {t("Changes apply to all Web blocks as soon as they are saved. Changing the CDP port disconnects attached clients.")}
             </div>
 
             <section className="flex flex-col gap-3">
-                <h2 className="text-lg font-semibold">CDP Debugging</h2>
+                <h2 className="text-lg font-semibold">{t("CDP Debugging")}</h2>
                 <label className="flex items-center gap-2 text-sm">
                     <input
                         type="checkbox"
                         checked={cdpEnabled}
                         onChange={(e) => saveValue("web:cdpenabled", e.target.checked)}
                     />
-                    Enable CDP
+                    {t("Enable CDP")}
                 </label>
                 <label className="flex flex-col gap-1 text-sm text-secondary">
-                    CDP debug port
+                    {t("CDP debug port")}
                     <TextSetting
                         value={String(cdpPort)}
                         placeholder="9222"
@@ -141,7 +143,7 @@ export const BrowserSettingsContent = memo(({ model }: BrowserSettingsContentPro
                 </label>
                 {cdpPortError && (
                     <p role="alert" className="text-sm text-red-400">
-                        {cdpPortError}
+                        {t(cdpPortError)}
                     </p>
                 )}
                 {cdpEnabled && (
@@ -152,9 +154,9 @@ export const BrowserSettingsContent = memo(({ model }: BrowserSettingsContentPro
             </section>
 
             <section className="flex flex-col gap-4">
-                <div className="text-lg font-semibold">Proxy</div>
+                <div className="text-lg font-semibold">{t("Proxy")}</div>
                 <div className="flex flex-col gap-1">
-                    <div className="text-sm text-secondary">Mode</div>
+                    <div className="text-sm text-secondary">{t("Mode")}</div>
                     <select
                         className={cn(InputClassName, "cursor-pointer")}
                         value={proxyMode}
@@ -162,7 +164,7 @@ export const BrowserSettingsContent = memo(({ model }: BrowserSettingsContentPro
                     >
                         {ProxyModes.map((mode) => (
                             <option key={mode.value} value={mode.value}>
-                                {mode.label}
+                                {t(mode.label)}
                             </option>
                         ))}
                     </select>
@@ -170,7 +172,7 @@ export const BrowserSettingsContent = memo(({ model }: BrowserSettingsContentPro
                 {proxyMode === "fixed" && (
                     <>
                         <div className="flex flex-col gap-1">
-                            <div className="text-sm text-secondary">Proxy server</div>
+                            <div className="text-sm text-secondary">{t("Proxy server")}</div>
                             <TextSetting
                                 value={settings?.["web:proxyserver"]}
                                 placeholder="http://127.0.0.1:7890 or socks5://127.0.0.1:1080"
@@ -178,35 +180,35 @@ export const BrowserSettingsContent = memo(({ model }: BrowserSettingsContentPro
                             />
                         </div>
                         <div className="flex flex-col gap-1">
-                            <div className="text-sm text-secondary">Bypass hosts</div>
+                            <div className="text-sm text-secondary">{t("Bypass hosts")}</div>
                             <TextSetting
                                 value={settings?.["web:proxybypass"]}
                                 placeholder="*.example.com,10.0.0.0/8"
                                 onCommit={(v) => saveValue("web:proxybypass", v || null)}
                             />
                             <div className="text-xs text-muted-foreground">
-                                Comma-separated. Localhost is always bypassed.
+                                {t("Comma-separated. Localhost is always bypassed.")}
                             </div>
                         </div>
                     </>
                 )}
                 {proxyMode === "pac" && (
                     <div className="flex flex-col gap-1">
-                        <div className="text-sm text-secondary">PAC script URL or local file path</div>
+                        <div className="text-sm text-secondary">{t("PAC script URL or local file path")}</div>
                         <TextSetting
                             value={settings?.["web:proxypacurl"]}
                             placeholder="https://example.com/proxy.pac or /path/to/proxy.pac"
                             onCommit={(v) => saveValue("web:proxypacurl", v || null)}
                         />
                         <div className="text-xs text-muted-foreground">
-                            Local paths must be absolute (or start with ~/).
+                            {t("Local paths must be absolute (or start with ~/).")}
                         </div>
                     </div>
                 )}
             </section>
-            <HeaderEditor title="Request headers" headers={settings?.["web:requestheaders"]}
+            <HeaderEditor t={t} title={t("Request headers")} headers={settings?.["web:requestheaders"]}
                 save={values => model.saveBaseConfigValue("web:requestheaders", values)} />
-            <HeaderEditor title="Response headers" headers={settings?.["web:responseheaders"]}
+            <HeaderEditor t={t} title={t("Response headers")} headers={settings?.["web:responseheaders"]}
                 save={values => model.saveBaseConfigValue("web:responseheaders", values)} />
         </div>
     );

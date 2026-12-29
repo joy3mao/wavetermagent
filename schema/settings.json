@@ -17,6 +17,10 @@
         "app:defaultnewblock": {
           "type": "string"
         },
+        "app:uilanguage": {
+          "type": "string",
+          "enum": ["en", "zh-CN"]
+        },
         "app:showoverlayblocknums": {
           "type": "boolean"
         },

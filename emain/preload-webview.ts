@@ -1,29 +1,12 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { ipcRenderer } from "electron";
+// [INPUT]: 监听网页中可信的鼠标侧键事件。
+// [OUTPUT]: 向主进程发送后退和前进指令。
+// [POS]: 只桥接侧键导航。主进程负责原生右键菜单。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
 
-document.addEventListener("contextmenu", (event) => {
-    console.log("contextmenu event", event);
-    if (event.target == null) {
-        return;
-    }
-    const targetElement = event.target as HTMLElement;
-    // Check if the right-click is on an image
-    if (targetElement.tagName === "IMG") {
-        setTimeout(() => {
-            if (event.defaultPrevented) {
-                return;
-            }
-            event.preventDefault();
-            const imgElem = targetElement as HTMLImageElement;
-            const imageUrl = imgElem.src;
-            ipcRenderer.send("webview-image-contextmenu", { src: imageUrl });
-        }, 50);
-        return;
-    }
-    // do nothing
-});
+import { ipcRenderer } from "electron";
 
 document.addEventListener("mouseup", (event) => {
     // Mouse button 3 = back, button 4 = forward

@@ -97,7 +97,7 @@ export function handleCtrlShiftState(sender: Electron.WebContents, waveEvent: Wa
     }
 }
 
-export function shNavHandler(event: Electron.Event<Electron.WebContentsWillNavigateEventParams>, url: string) {
+export function shNavHandler(event: Electron.Event<Electron.WebContentsWillNavigateEventParams>, url: string, openUrl: (url: string) => void) {
     const isDev = !electron.app.isPackaged;
     if (
         isDev &&
@@ -112,8 +112,7 @@ export function shNavHandler(event: Electron.Event<Electron.WebContentsWillNavig
     }
     event.preventDefault();
     if (url.startsWith("https://") || url.startsWith("http://") || url.startsWith("file://")) {
-        console.log("open external, shNav", url);
-        electron.shell.openExternal(url);
+        openUrl(url);
     } else {
         console.log("navigation canceled", url);
     }
@@ -130,7 +129,7 @@ function frameOrAncestorHasName(frame: Electron.WebFrameMain, name: string): boo
     return false;
 }
 
-export function shFrameNavHandler(event: Electron.Event<Electron.WebContentsWillFrameNavigateEventParams>) {
+export function shFrameNavHandler(event: Electron.Event<Electron.WebContentsWillFrameNavigateEventParams>, openUrl: (url: string) => void) {
     if (!event.frame?.parent) {
         // only use this handler to process iframe events (non-iframe events go to shNavHandler)
         return;
@@ -138,11 +137,10 @@ export function shFrameNavHandler(event: Electron.Event<Electron.WebContentsWill
     const url = event.url;
     console.log(`frame-navigation url=${url} frame=${event.frame.name}`);
     if (event.frame.name == "webview") {
-        // "webview" links always open in new window
+        // 网页链接交给内置浏览器
         // this will *not* effect the initial load because srcdoc does not count as an electron navigation
-        console.log("open external, frameNav", url);
         event.preventDefault();
-        electron.shell.openExternal(url);
+        openUrl(url);
         return;
     }
     if (
@@ -172,9 +170,9 @@ export function shFrameNavHandler(event: Electron.Event<Electron.WebContentsWill
                 // allowed
                 return;
             }
-            // If navigation is not to expected port, open externally
+            // 将站外链接交给当前标签页的浏览器
             event.preventDefault();
-            electron.shell.openExternal(url);
+            openUrl(url);
             return;
         } catch (e) {
             // Invalid URL, fall through to prevent navigation

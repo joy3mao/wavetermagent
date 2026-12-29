@@ -8,11 +8,11 @@ emain.ts：编排 Electron 启动、应用事件和退出。启动内置语音�
 emain-activity.ts：记录窗口活跃状态和终端命令计数。
 emain-builder.ts：创建和索引 Builder 窗口。
 emain-events.ts：分发服务端事件。
-emain-ipc.ts：初始化 Electron 主进程 IPC，注册本机转写入口。
+emain-ipc.ts：初始化主进程 IPC。给内嵌网页及其弹窗绑定菜单，使用所属窗口保存图片。
 emain-log.ts：将主进程日志写入 Wave 数据目录。
-emain-menu.ts：构建操作系统应用菜单。
+emain-menu.ts：按界面语言刷新操作系统应用菜单及区块菜单。
 emain-platform.ts：确定数据目录、配置目录和平台路径。
-emain-tabview.ts：创建和索引工作区标签页的 WebContents。为空白弹窗和表单弹窗保留原生窗口。
+emain-tabview.ts：创建和索引工作区标签页的 WebContents。将网页打开请求交给当前标签页的浏览器。为空白弹窗和表单弹窗保留原生窗口。
 emain-util.ts：提供窗口缩放、导航和按键处理。
 emain-voice.ts：校验 Wave 页面身份。验证 SenseVoice 缓存后清理旧版 Whisper 权重。启动和取消转写进程。
 emain-voice-worker.ts：在独立进程用 sherpa-onnx 和 SenseVoice 解码 PCM 样本。
@@ -23,10 +23,13 @@ emain-web.ts：将网页控制命令转发到对应的 WebContents。
 emain-window.ts：创建、索引和恢复工作区窗口。
 emain-wsh.ts：连接 Wave 后端。通过系统加密存取密文，向调用端提示钥匙串恢复步骤。
 launchsettings.ts：在后端启动前读取窗口启动设置。
-preload-webview.ts：提供嵌入网页的输入事件桥接。
+preload-webview.ts：转发鼠标侧键导航。
 preload.ts：暴露 Wave 页面 IPC，包含语音转写、取消与进度。
 updater.ts：配置应用更新渠道和更新流程。
-webcdp.ts：通过 Electron Debugger 向 Playwright 暴露 Web 区块。开启时建立端点，关闭时分离会话。
+web-context-menu.ts：根据网页命中信息和编辑权限生成原生菜单。普通区域只提供查看元素。用网页坐标定位并复用开发者工具。
+web-context-menu.test.ts：验证选区复制、编辑权限、图片链接、元素定位及关闭后的回调。
+webcdp.ts：通过 Electron Debugger 向 Playwright 暴露浏览器标签。开启时建立端点，关闭时分离会话。
+webcdp-tabs.ts：将标签新建、选中和关闭操作映射到所属浏览器区块。
 webproxy.ts：将代理设置转换为专用 Web 会话的代理配置。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

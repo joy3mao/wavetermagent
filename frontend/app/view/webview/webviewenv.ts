@@ -18,7 +18,7 @@ export type WebViewEnv = WaveEnvSubset<{
     };
     wos: WaveEnv["wos"];
     createBlock: WaveEnv["createBlock"];
-    getSettingsKeyAtom: SettingsKeyAtomFnType<"web:defaulturl" | "web:defaultsearch">;
+    getSettingsKeyAtom: SettingsKeyAtomFnType<"app:uilanguage" | "web:defaulturl" | "web:defaultsearch">;
     getBlockMetaKeyAtom: MetaKeyAtomFnType<
         "web:hidenav" | "web:useragenttype" | "web:zoom" | "web:partition"
     >;

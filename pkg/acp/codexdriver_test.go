@@ -337,6 +337,32 @@ func runFakeCodex() {
 		switch req.Method {
 		case "initialize":
 			respond(map[string]any{})
+		case "thread/list":
+			if params["limit"] != float64(30) {
+				fail("unexpected history page size")
+				continue
+			}
+			indexed := params["useStateDbOnly"] == true
+			switch os.Getenv("WAVE_FAKE_CODEX_HISTORY") {
+			case "old":
+				if indexed {
+					fail("unsupported parameter")
+					continue
+				}
+			case "empty":
+				if indexed {
+					respond(map[string]any{"data": []any{}})
+					continue
+				}
+			}
+			id := "scanned"
+			if indexed {
+				id = "indexed"
+			}
+			if params["cursor"] == "next" {
+				id += "-2"
+			}
+			respond(map[string]any{"data": []any{map[string]any{"id": id}}, "nextCursor": "next"})
 		case "thread/start":
 			if params["sandbox"] != "danger-full-access" || params["approvalPolicy"] != "never" || params["approvalsReviewer"] != "user" {
 				fail("new threads must request Full Access")
@@ -673,5 +699,37 @@ func TestCodexStartupShowsStderr(t *testing.T) {
 	_, err = d.openSession(ctx, t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "test configuration is invalid") {
 		t.Fatalf("startup failure lost the Codex diagnostic: %v", err)
+	}
+}
+
+func TestCodexHistoryUsesIndexAndKeepsFallbackCursor(t *testing.T) {
+	command, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ mode, id string }{{"current", "indexed"}, {"old", "scanned"}, {"empty", "scanned"}} {
+		t.Run(tc.mode, func(t *testing.T) {
+			d := makeCodexDriver(AgentLaunchSpec{Command: command, Env: map[string]string{
+				fakeAgentEnv: "codex", "WAVE_FAKE_CODEX_HISTORY": tc.mode,
+			}}, &fakeHost{})
+			defer d.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			list := func(params map[string]any, want string) map[string]any {
+				t.Helper()
+				value, err := d.listSessions(ctx, params)
+				if err != nil {
+					t.Fatal(err)
+				}
+				page := value.(map[string]any)
+				sessions := page["sessions"].([]any)
+				if len(sessions) != 1 || sessions[0].(map[string]any)["sessionId"] != want {
+					t.Fatalf("page = %v, want %s", page, want)
+				}
+				return page
+			}
+			first := list(nil, tc.id)
+			list(map[string]any{"cursor": first["nextCursor"]}, tc.id+"-2")
+		})
 	}
 }

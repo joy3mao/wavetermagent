@@ -414,6 +414,7 @@ describe("agent selection after settings change", () => {
                     })
             );
             const oldHistory = model.fetchSessionPage(null);
+            expect(model.fetchSessionPage(null)).toBe(oldHistory);
             await flush();
             globalStore.set(model.sessionListAtom, [{ sessionId: "from-b" }]);
             model.updateSession((session) => ({ ...session, usage: { used: 10, size: 100 } }));

@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 接收客户端 RPC 和 Wave 对象引用。
+// [OUTPUT]: 分派区块、连接及对象操作。
+// [POS]: 普通网页打开请求复用当前 Wave 标签页的浏览器区块。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package wshserver
 
 // this file contains the implementation of the wsh server methods
@@ -13,13 +18,16 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/skratchdot/open-golang/open"
 	"github.com/wavetermdev/waveterm/pkg/acp"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
@@ -219,9 +227,114 @@ func (ws *WshServer) ResolveIdsCommand(ctx context.Context, data wshrpc.CommandR
 	return rtn, nil
 }
 
+var browserOpenLock sync.Mutex
+
+// browserURLKey normalizes the implicit root path. Keep query and fragment
+// differences, so two routes on the same host can be open at once.
+func browserURLKey(address string) string {
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return address
+	}
+	parsed.Host = strings.ToLower(parsed.Host)
+	if parsed.Path == "" {
+		parsed.Path = "/"
+	}
+	return parsed.String()
+}
+
+func findBrowserTab(meta waveobj.MetaMapType, address string) string {
+	if address == "about:blank" {
+		return ""
+	}
+	wanted := browserURLKey(address)
+	matches := func(key string) bool {
+		current := meta.GetString(key, "")
+		return current != "" && browserURLKey(current) == wanted
+	}
+	if !meta.GetBool("web:hide-first", false) && matches("url") {
+		return "url"
+	}
+
+	// Older layouts can contain duplicate tabs. Prefer the visible tab.
+	active := meta.GetString("web:active-tab", "")
+	if strings.HasPrefix(active, "web:tab:") && matches(active) {
+		return active
+	}
+	match := ""
+	for key := range meta {
+		if strings.HasPrefix(key, "web:tab:") && matches(key) && (match == "" || key < match) {
+			match = key
+		}
+	}
+	return match
+}
+
+func appendBrowserTab(ctx context.Context, tabID, url, requestedKey string) (*waveobj.ORef, error) {
+	tab, err := wstore.DBMustGet[*waveobj.Tab](ctx, tabID)
+	if err != nil {
+		return nil, err
+	}
+	for _, blockID := range tab.BlockIds {
+		block, err := wstore.DBGet[*waveobj.Block](ctx, blockID)
+		if err != nil {
+			return nil, err
+		}
+		if block == nil || block.Meta.GetString(waveobj.MetaKey_View, "") != "web" {
+			continue
+		}
+		key := requestedKey
+		if key == "" {
+			key = findBrowserTab(block.Meta, url)
+		}
+		updates := waveobj.MetaMapType{}
+		if key == "" {
+			id, err := uuid.NewV7()
+			if err != nil {
+				return nil, err
+			}
+			key = "web:tab:" + id.String()
+			updates[key] = url
+		}
+		if requestedKey != "" {
+			updates[key] = url
+		}
+		updates["web:active-tab"] = key
+		ref := waveobj.ORef{OType: waveobj.OType_Block, OID: blockID}
+		if err := wstore.UpdateObjectMeta(ctx, ref, updates, false); err != nil {
+			return nil, err
+		}
+		wcore.SendWaveObjUpdate(ref)
+		return &ref, nil
+	}
+	return nil, nil
+}
+
 func (ws *WshServer) CreateBlockCommand(ctx context.Context, data wshrpc.CommandCreateBlockData) (*waveobj.ORef, error) {
 	ctx = waveobj.ContextWithUpdates(ctx)
 	tabId := data.TabId
+	if data.TargetBlockId == "" && !data.Ephemeral && data.BlockDef != nil &&
+		data.BlockDef.Meta.GetString(waveobj.MetaKey_View, "") == "web" {
+		browserOpenLock.Lock()
+		defer browserOpenLock.Unlock()
+		url := data.BlockDef.Meta.GetString(waveobj.MetaKey_Url, "")
+		if url == "" {
+			url = data.BlockDef.Meta.GetString("pinnedurl", "")
+		}
+		if url == "" {
+			url = wconfig.GetWatcher().GetFullConfig().Settings.WebDefaultUrl
+		}
+		if url == "" {
+			url = "about:blank"
+		}
+		requestedKey := data.BlockDef.Meta.GetString("web:active-tab", "")
+		if !strings.HasPrefix(requestedKey, "web:tab:") {
+			requestedKey = ""
+		}
+		if ref, err := appendBrowserTab(ctx, tabId, url, requestedKey); ref != nil || err != nil {
+			return ref, err
+		}
+	}
 	blockData, err := wcore.CreateBlock(ctx, tabId, data.BlockDef, data.RtOpts)
 	if err != nil {
 		return nil, fmt.Errorf("error creating block: %w", err)

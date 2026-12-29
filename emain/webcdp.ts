@@ -11,11 +11,10 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 
+import { activateCdpTab, closeCdpTab, createCdpTab } from "./webcdp-tabs";
+
 const Loopback = "127.0.0.1";
 const ContextId = "wave-web";
-const NewTargetMessage =
-    "Opening a page through CDP is not supported. Run `wsh web open <url>` in a Wave terminal to open a new Web block.";
-
 type Params = Record<string, any>;
 type Command = { id: number; method: string; params?: Params; sessionId?: string };
 type Target = {
@@ -34,7 +33,8 @@ class WebCdpConnection {
     constructor(
         private socket: WebSocket,
         private targets: Map<string, Target>,
-        private version: Params
+        private version: Params,
+        private createTarget: (url: string) => Promise<Target>
     ) {
         socket.on("message", (data) => {
             let command: Command;
@@ -158,6 +158,14 @@ class WebCdpConnection {
         if (sessionId != null) {
             const attachment = this.attachments.get(sessionId);
             if (attachment == null) throw new Error("The Web block is no longer attached.");
+            if (!attachment.nativeId && method === "Page.bringToFront") {
+                await activateCdpTab(attachment.target.contents);
+                return {};
+            }
+            if (!attachment.nativeId && method === "Page.close") {
+                await closeCdpTab(attachment.target.contents);
+                return {};
+            }
             if (method.startsWith("Browser.")) throw new Error("This CDP session only controls its Web block.");
             if (method === "Target.detachFromTarget") {
                 const child = this.attachments.get(params.sessionId);
@@ -225,10 +233,18 @@ class WebCdpConnection {
                 return {};
             }
             case "Target.activateTarget":
-                this.requireTarget(params.targetId).contents.focus();
+                await activateCdpTab(this.requireTarget(params.targetId).contents);
                 return {};
-            case "Target.createTarget":
-                throw new Error(NewTargetMessage);
+            case "Target.closeTarget":
+                await closeCdpTab(this.requireTarget(params.targetId).contents);
+                return { success: true };
+            case "Target.createTarget": {
+                if (params.browserContextId != null && params.browserContextId !== ContextId) {
+                    throw new Error("This CDP endpoint only controls Wave Web blocks.");
+                }
+                const target = await this.createTarget(params.url || "about:blank");
+                return { targetId: target.id };
+            }
             case "Storage.getCookies":
             case "Storage.setCookies":
             case "Storage.clearCookies": {
@@ -304,7 +320,13 @@ export async function startWebCdpBridge(port: number, webSession: Electron.Sessi
         sockets.handleUpgrade(req, socket, head, (client) => sockets.emit("connection", client));
     });
     sockets.on("connection", (socket) => {
-        const connection = new WebCdpConnection(socket, targets, version);
+        const connection = new WebCdpConnection(socket, targets, version, async (url) => {
+            const contents = await createCdpTab(url, webSession);
+            const id = contents.getOrCreateDevToolsTargetId();
+            const target = targets.get(id);
+            if (!target) throw new Error("Wave did not register the new browser target.");
+            return target;
+        });
         connections.add(connection);
         socket.once("close", () => connections.delete(connection));
     });
@@ -355,7 +377,7 @@ export async function startWebCdpBridge(port: number, webSession: Electron.Sessi
         contents.once("destroyed", cleanup);
         debuggerApi.on("message", message);
         debuggerApi.on("detach", detached);
-        if (contents.getURL()) start();
+        start();
     }
 
     const created = (_event: Electron.Event, contents: Electron.WebContents) => watch(contents);

@@ -1,6 +1,12 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 读取全局界面语言和窗口状态。
+// [OUTPUT]: 构建原生应用菜单及区块上下文菜单。
+// [POS]: 配置更新后刷新菜单译文。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+import { waveText } from "@/util/ui-language";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
 import * as electron from "electron";
@@ -21,6 +27,29 @@ import {
 } from "./emain-window";
 import { ElectronWshClient } from "./emain-wsh";
 import { updater } from "./updater";
+
+let uiLanguage: string;
+
+export function appMenuText(text: string) {
+    return waveText(text, uiLanguage);
+}
+
+const roleLabels: Record<string, string> = {
+    fileMenu: "File", editMenu: "Edit", viewMenu: "View", windowMenu: "Window",
+    undo: "Undo", redo: "Redo", cut: "Cut", copy: "Copy", paste: "Paste",
+    pasteAndMatchStyle: "Paste and Match Style", delete: "Delete", selectAll: "Select All",
+    services: "Services", hide: "Hide", hideOthers: "Hide Others", quit: "Quit",
+    close: "Close", minimize: "Minimize", zoom: "Zoom", front: "Bring All to Front",
+    togglefullscreen: "Toggle Full Screen",
+};
+
+function translateNativeMenu(items: Electron.MenuItemConstructorOptions[]) {
+    return items.map((item) => ({
+        ...item,
+        label: item.label ? (item.id?.startsWith("workspace-entry-") ? item.label : appMenuText(item.label)) : uiLanguage === "zh-CN" ? appMenuText(roleLabels[item.role]) : undefined,
+        submenu: Array.isArray(item.submenu) ? translateNativeMenu(item.submenu) : item.submenu,
+    }));
+}
 
 type AppMenuCallbacks = {
     createNewWaveWindow: () => Promise<void>;
@@ -63,7 +92,8 @@ async function getWorkspaceMenu(ww?: WaveBrowserWindow): Promise<Electron.MenuIt
             { type: "separator" },
             ...workspaceList.map<Electron.MenuItemConstructorOptions>((workspace, i) => {
                 return {
-                    label: `${workspace.workspacedata.name}`,
+                    id: "workspace-entry-" + workspace.workspacedata.oid,
+                    label: workspace.workspacedata.name,
                     click: (_, window) => {
                         ((window as WaveBrowserWindow) ?? ww)?.switchWorkspace(workspace.workspacedata.oid);
                     },
@@ -339,6 +369,7 @@ async function makeFullAppMenu(callbacks: AppMenuCallbacks, workspaceOrBuilderId
     try {
         fullConfig = await RpcApi.GetFullConfigCommand(ElectronWshClient);
         fullscreenOnLaunch = fullConfig?.settings["window:fullscreenonlaunch"];
+        uiLanguage = fullConfig?.settings["app:uilanguage"];
     } catch (e) {
         console.error("Error fetching config:", e);
     }
@@ -374,7 +405,7 @@ async function makeFullAppMenu(callbacks: AppMenuCallbacks, workspaceOrBuilderId
         role: "windowMenu",
         submenu: windowMenu,
     });
-    return electron.Menu.buildFromTemplate(menuTemplate);
+    return electron.Menu.buildFromTemplate(translateNativeMenu(menuTemplate));
 }
 
 export function instantiateAppMenu(workspaceOrBuilderId?: string): Promise<electron.Menu> {
@@ -399,6 +430,15 @@ export function makeAndSetAppMenu() {
 }
 
 function initMenuEventSubscriptions() {
+    waveEventSubscribeSingle({
+        eventType: "config",
+        handler: (event) => {
+            const settings = event?.data?.fullconfig?.settings;
+            if (!settings || uiLanguage === settings["app:uilanguage"]) return;
+            uiLanguage = settings["app:uilanguage"];
+            makeAndSetAppMenu();
+        },
+    });
     waveEventSubscribeSingle({
         eventType: "workspace:update",
         handler: makeAndSetAppMenu,
@@ -440,7 +480,7 @@ function convertMenuDefArrToMenu(
         if (menuDef.submenu != null) {
             menuItemTemplate.submenu = convertMenuDefArrToMenu(webContents, menuDef.submenu, menuState);
         }
-        const menuItem = new electron.MenuItem(menuItemTemplate);
+        const menuItem = new electron.MenuItem(translateNativeMenu([menuItemTemplate])[0]);
         menuItems.push(menuItem);
     }
     return electron.Menu.buildFromTemplate(menuItems);

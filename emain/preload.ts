@@ -83,14 +83,9 @@ contextBridge.exposeInMainWorld("api", {
     },
 });
 
-// Custom event for "new-window"
-ipcRenderer.on("webview-new-window", (e, webContentsId, details) => {
-    const event = new CustomEvent("new-window", { detail: details });
-    document.getElementById("webview").dispatchEvent(event);
-});
-
 ipcRenderer.on("webcontentsid-from-blockid", (e, blockId, responseCh) => {
-    const webviewElem: WebviewTag = document.querySelector("div[data-blockid='" + blockId + "'] webview");
+    const webviewElem: WebviewTag = document.querySelector(`webview[data-blockid="${CSS.escape(blockId)}"]`) ??
+        document.querySelector(`div[data-blockid="${CSS.escape(blockId)}"] webview`);
     const wcId = webviewElem?.dataset?.webcontentsid;
     ipcRenderer.send(responseCh, wcId);
 });

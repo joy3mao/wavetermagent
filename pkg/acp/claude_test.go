@@ -465,3 +465,22 @@ func TestNativeSessionWorkspaceNotifications(t *testing.T) {
 		t.Fatalf("workspace updates: %v", updates)
 	}
 }
+
+func TestClaudeLargeTranscriptSummaryReadsHeadAndTail(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "long.jsonl")
+	head := `{"type":"user","cwd":"C:/work","message":{"content":"first prompt"}}` + "\r\n"
+	long := `{"type":"assistant","message":{"content":"` + strings.Repeat("x", 3*claudeSummaryBytes) + `"}}` + "\r\n"
+	tail := `{"type":"ai-title","aiTitle":"Latest title"}` + "\r\n"
+	for _, tc := range []struct{ data, title string }{
+		{head + long + tail, "Latest title"},
+		{head + long, "first prompt"},
+	} {
+		if err := os.WriteFile(path, []byte(tc.data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		got := summarizeClaudeSession(path, int64(len(tc.data)))
+		if got.title != tc.title || got.cwd != "C:/work" {
+			t.Fatalf("summary = %+v", got)
+		}
+	}
+}

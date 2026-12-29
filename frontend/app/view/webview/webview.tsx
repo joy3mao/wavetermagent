@@ -3,13 +3,14 @@
 
 // [INPUT]: 读取 Web 区块模型及浏览器会话名称。
 // [OUTPUT]: 提供嵌入式 WebView 和导航操作。
-// [POS]: Web 区块共享浏览器会话。各区块按宽度缩放。主框架导航决定整页错误状态。
+// [POS]: 浏览器标签共享区块配置与 Electron 会话。区块标题栏容纳标签。独立导航栏显示当前网页地址。切换时重新绑定当前网页事件。主框架失败仅在对应标签显示提示条。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
+import { renderHeaderElements } from "@/app/block/blockutil";
 import { BlockNodeModel } from "@/app/block/blocktypes";
 import { Search, useSearch } from "@/app/element/search";
 import { globalStore } from "@/app/store/jotaiStore";
-import { getSimpleControlShiftAtom } from "@/app/store/keymodel";
+import { getSimpleControlShiftAtom, uxCloseBlock } from "@/app/store/keymodel";
 import type { TabModel } from "@/app/store/tab-model";
 import { makeORef } from "@/app/store/wos";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -20,14 +21,16 @@ import {
 } from "@/app/suggestion/suggestion";
 import { MockBoundary } from "@/app/waveenv/mockboundary";
 import { useWaveEnv } from "@/app/waveenv/waveenv";
-import { openLink } from "@/store/global";
 import { adaptFromReactOrNativeKeyEvent, checkKeyPressed } from "@/util/keyutil";
 import { fireAndForget, useAtomValueSafe } from "@/util/util";
+import { uiText } from "@/util/ui-language";
 import { WaveWebPartition } from "@/util/webpartition";
 import clsx from "clsx";
 import type { WebviewTag } from "electron";
 import { Atom, PrimitiveAtom, atom, useAtomValue, useSetAtom } from "jotai";
-import { Fragment, createRef, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createRef, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { v7 as uuidv7 } from "uuid";
 import "./webview.scss";
 import type { WebViewEnv } from "./webviewenv";
 import { setWebviewGuestFocused } from "./webviewfocus";
@@ -61,6 +64,9 @@ export class WebViewModel implements ViewModel {
     viewIcon: Atom<string | IconButtonDecl>;
     viewName: Atom<string>;
     viewText: Atom<HeaderElem[]>;
+    navigation: Atom<HeaderElem[]>;
+    tabBarHost = atom(null) as PrimitiveAtom<HTMLDivElement | null>;
+    setTabBarHost = (host: HTMLDivElement | null) => { globalStore.set(this.tabBarHost, host); };
     hideViewName: Atom<boolean>;
     url: PrimitiveAtom<string>;
     homepageUrl: Atom<string>;
@@ -104,8 +110,9 @@ export class WebViewModel implements ViewModel {
         this.isLoading = atom(false);
         this.refreshIcon = atom("rotate-right");
         this.viewIcon = atom("globe");
-        this.viewName = atom("Web");
-        this.hideViewName = atom(true);
+        const languageAtom = this.env.getSettingsKeyAtom("app:uilanguage");
+        this.viewName = atom((get) => this.viewType === "web" ? uiText(get(languageAtom))("Browser") : "Web");
+        this.hideViewName = atom((get) => this.viewType !== "web");
         this.urlInputRef = createRef<HTMLInputElement>();
         this.webviewRef = createRef<WebviewTag>();
         this.domReady = atom(false);
@@ -117,7 +124,10 @@ export class WebViewModel implements ViewModel {
         this.mediaPlaying = atom(false);
         this.mediaMuted = atom(false);
 
-        this.viewText = atom((get) => {
+        this.viewText = atom((get) => this.viewType === "web"
+            ? [{ elemtype: "div", children: [], ref: this.setTabBarHost, className: "wave-browser-tab-host" }]
+            : get(this.navigation));
+        this.navigation = atom((get) => {
             const homepageUrl = get(this.homepageUrl);
             const metaUrl = get(this.blockAtom)?.meta?.url;
             const currUrl = get(this.url);
@@ -152,7 +162,8 @@ export class WebViewModel implements ViewModel {
             const divChildren: HeaderElem[] = [];
             divChildren.push({
                 elemtype: "input",
-                value: url,
+                value: this.viewType === "web" && url === "about:blank" ? "" : url,
+                placeholder: this.viewType === "web" ? uiText(get(languageAtom))("Enter an HTTP(S) address") : undefined,
                 ref: this.urlInputRef,
                 className: "url-input",
                 onChange: this.handleUrlChange.bind(this),
@@ -206,7 +217,7 @@ export class WebViewModel implements ViewModel {
             buttons.push({
                 elemtype: "iconbutton",
                 icon: "arrow-up-right-from-square",
-                title: "Open in External Browser",
+                title: uiText(get(languageAtom))("Open in External Browser"),
                 click: () => {
                     console.log("open external", url);
                     if (url != null && url != "") {
@@ -385,11 +396,11 @@ export class WebViewModel implements ViewModel {
      * Update the URL in the state when a navigation event has occurred.
      * @param url The URL that has been navigated to.
      */
-    handleNavigate(url: string) {
+    handleNavigate(url: string, tabKey = "url") {
         fireAndForget(() =>
             this.env.rpc.SetMetaCommand(TabRpcClient, {
                 oref: makeORef("block", this.blockId),
-                meta: { url },
+                meta: { [tabKey]: url },
             })
         );
         globalStore.set(this.url, url);
@@ -856,14 +867,73 @@ function WebViewPreviewFallback({ url }: { url?: string | null }) {
     );
 }
 
+function getBrowserTabs(meta: Record<string, unknown> | undefined, url: string, enabled: boolean) {
+    const tabs = enabled
+        ? Object.entries(meta ?? {})
+              .filter((entry): entry is [string, string] => entry[0].startsWith("web:tab:") && typeof entry[1] === "string")
+              .sort(([left], [right]) => left.localeCompare(right))
+              .map(([key, url]) => ({ key, url }))
+        : [];
+    if (!enabled || !meta?.["web:hide-first"] || !tabs.length) tabs.unshift({ key: "url", url });
+    return tabs;
+}
+
+function browserTabLabel(url: string) {
+    if (!url || url === "about:blank") return "New tab";
+    try {
+        const parsed = new URL(url);
+        if (!parsed.hostname) return url;
+        const path = parsed.pathname === "/" ? "" : parsed.pathname;
+        return parsed.hostname + path + parsed.search + parsed.hash;
+    } catch {
+        return url || "New tab";
+    }
+}
+
 const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps) => {
     const env = useWaveEnv<WebViewEnv>();
+    const t = uiText(useAtomValue(env.getSettingsKeyAtom("app:uilanguage")));
     const blockData = useAtomValue(model.blockAtom);
     const defaultUrl = useAtomValue(model.homepageUrl);
     let metaUrl = blockData?.meta?.url || defaultUrl || "";
     if (metaUrl) {
         metaUrl = model.ensureUrlScheme(metaUrl);
     }
+    const isBrowser = model.viewType === "web" && !initialSrc;
+    const meta = blockData?.meta as Record<string, unknown> | undefined;
+    const tabs = getBrowserTabs(meta, metaUrl, isBrowser);
+    const currentUrl = useAtomValue(model.url);
+    const navigation = useAtomValue(model.navigation);
+    const tabBarHost = useAtomValue(model.tabBarHost);
+    const activeKey = tabs.find(({ key }) => key === meta?.["web:active-tab"])?.key ?? tabs[0].key;
+    const guests = useRef(new Map<string, WebviewTag>());
+    const initialUrls = useRef(new Map<string, string>());
+    const focusNewTab = useRef<string | null>(null);
+    const domReady = useAtomValue(model.domReady);
+    useEffect(() => {
+        if (!domReady || focusNewTab.current !== activeKey) return;
+        focusNewTab.current = null;
+        const input = model.urlInputRef.current;
+        input?.focus();
+        input?.select();
+    }, [activeKey, domReady, model]);
+    const setTabMeta = (updates: Record<string, string | boolean | null>) =>
+        env.rpc.SetMetaCommand(TabRpcClient, { oref: makeORef("block", model.blockId), meta: updates });
+    const addBlankTab = () => {
+        const key = "web:tab:" + uuidv7();
+        focusNewTab.current = key;
+        fireAndForget(() => setTabMeta({ [key]: "about:blank", "web:active-tab": key }));
+    };
+    const chooseTab = (key: string) => fireAndForget(() => setTabMeta({ "web:active-tab": key }));
+    const closeTab = (key: string) => {
+        const next = tabs.find(({ key: candidate }) => candidate !== key);
+        if (!next) {
+            uxCloseBlock(model.blockId);
+            return;
+        }
+        const updates = key === "url" ? { "web:hide-first": true } : { [key]: null };
+        fireAndForget(() => setTabMeta(key === activeKey ? { ...updates, "web:active-tab": next.key } : updates));
+    };
     const metaUrlRef = useRef(metaUrl);
     const zoomFactor = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:zoom")) ?? null;
     const partitionOverride = useAtomValueSafe(model.partitionOverride);
@@ -932,13 +1002,21 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     // End Search
 
     // The initial value of the block metadata URL when the component first renders. Used to set the starting src value for the webview.
-    const [metaUrlInitial] = useState(initialSrc || metaUrl);
+
     const prevUserAgentTypeRef = useRef(userAgentType);
 
-    const [webContentsId, setWebContentsId] = useState(null);
-    const domReady = useAtomValue(model.domReady);
 
-    const [errorText, setErrorText] = useState("");
+
+    const [loadErrors, setLoadErrors] = useState<Record<string, { url: string; description: string }>>({});
+    const loadError = loadErrors[activeKey];
+    const clearLoadError = useCallback(() => {
+        setLoadErrors((previous) => {
+            if (!previous[activeKey]) return previous;
+            const next = { ...previous };
+            delete next[activeKey];
+            return next;
+        });
+    }, [activeKey]);
 
     function setBgColor() {
         const webview = model.webviewRef.current;
@@ -965,6 +1043,21 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     }
 
     useLayoutEffect(() => {
+        const guest = guests.current.get(activeKey);
+        model.webviewRef.current = guest ?? null;
+        let url = "";
+        try {
+            url = guest?.getURL() ?? "";
+        } catch {
+            // Electron 需要先收到 dom-ready。
+        }
+        globalStore.set(model.domReady, !!url);
+        globalStore.set(model.url, url || tabs.find(({ key }) => key === activeKey)?.url);
+        model.setIsLoading(false);
+        model.setRefreshIcon("rotate-right");
+    }, [model, activeKey]);
+
+    useLayoutEffect(() => {
         return () => {
             const webview = model.webviewRef.current;
             if (webview?.isDevToolsOpened()) {
@@ -986,7 +1079,7 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         try {
             const wcId = model.webviewRef.current.getWebContentsId?.();
             if (wcId) {
-                setWebContentsId(wcId);
+                model.webviewRef.current.dataset.webcontentsid = String(wcId);
                 if (model.viewType !== "web" && model.webviewRef.current.getZoomFactor() !== (zoomFactor ?? 1)) {
                     model.webviewRef.current.setZoomFactor(zoomFactor ?? 1);
                 }
@@ -994,13 +1087,13 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         } catch (e) {
             console.error("Failed to get webcontentsid / setzoomlevel (webview)", e);
         }
-    }, [model.webviewRef.current, domReady, zoomFactor]);
+    }, [model, activeKey, domReady, zoomFactor]);
 
     useEffect(() => {
         const webview = model.webviewRef.current;
         if (model.viewType !== "web" || !domReady || webview == null) return;
         return watchWebViewZoom(webview, zoomFactor);
-    }, [model, domReady, zoomFactor]);
+    }, [model, activeKey, domReady, zoomFactor]);
 
     // Load a new URL if the block metadata is updated.
     useEffect(() => {
@@ -1008,11 +1101,11 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
             // Skip URL loading if initialSrc is provided (it's already loaded via src attribute)
             return;
         }
-        if (metaUrlRef.current != metaUrl) {
+        if (activeKey === "url" && metaUrlRef.current != metaUrl) {
             metaUrlRef.current = metaUrl;
             model.loadUrl(metaUrl, "meta");
         }
-    }, [metaUrl, initialSrc]);
+    }, [metaUrl, initialSrc, activeKey]);
 
     // Reload webview when user agent type changes
     useEffect(() => {
@@ -1041,15 +1134,11 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         }
         const navigateListener = (e: Electron.DidFrameNavigateEvent | Electron.DidNavigateInPageEvent) => {
             if (!e.isMainFrame) return;
-            setErrorText("");
-            model.handleNavigate(e.url);
-        };
-        const newWindowHandler = (e: any) => {
-            e.preventDefault();
-            const newUrl = e.detail.url;
-            fireAndForget(() => openLink(newUrl, true));
+            clearLoadError();
+            model.handleNavigate(e.url, activeKey);
         };
         const startLoadingHandler = () => {
+            clearLoadError();
             model.setRefreshIcon("xmark-large");
             model.setIsLoading(true);
             webview.style.backgroundColor = "transparent";
@@ -1061,10 +1150,11 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         };
         const failLoadHandler = (e: Electron.DidFailLoadEvent) => {
             if (!e.isMainFrame || e.errorCode === -3) return;
-            const errorMessage = `Failed to load ${e.validatedURL}: ${e.errorDescription}`;
-            console.error(errorMessage);
-            setErrorText(errorMessage);
-            onFailLoad?.(webview.getURL());
+            setLoadErrors((previous) => ({
+                ...previous,
+                [activeKey]: { url: e.validatedURL, description: e.errorDescription },
+            }));
+            onFailLoad?.(e.validatedURL);
         };
         const webviewFocus = () => {
             setWebviewGuestFocused(true);
@@ -1090,7 +1180,6 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         webview.addEventListener("did-navigate-in-page", navigateListener);
         webview.addEventListener("did-start-loading", startLoadingHandler);
         webview.addEventListener("did-stop-loading", stopLoadingHandler);
-        webview.addEventListener("new-window", newWindowHandler);
         webview.addEventListener("did-fail-load", failLoadHandler);
         webview.addEventListener("focus", webviewFocus);
         webview.addEventListener("blur", webviewBlur);
@@ -1103,7 +1192,6 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         return () => {
             webview.removeEventListener("did-frame-navigate", navigateListener);
             webview.removeEventListener("did-navigate-in-page", navigateListener);
-            webview.removeEventListener("new-window", newWindowHandler);
             webview.removeEventListener("did-fail-load", failLoadHandler);
             webview.removeEventListener("did-start-loading", startLoadingHandler);
             webview.removeEventListener("did-stop-loading", stopLoadingHandler);
@@ -1114,33 +1202,76 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
             webview.removeEventListener("media-paused", handleMediaPaused);
             webview.removeEventListener("found-in-page", onFoundInPage);
         };
-    }, []);
+    }, [model, activeKey, onFailLoad, onFoundInPage, clearLoadError]);
+
+    const tabBar = (
+        <div className="wave-browser-tabs">
+            <div role="tablist" aria-label={t("Browser tabs")} className="wave-browser-tab-list">
+                {tabs.map(({ key, url }) => (
+                    <div key={key} className={clsx("wave-browser-tab", key === activeKey && "is-active")}>
+                        <button type="button" role="tab" aria-selected={key === activeKey} title={url}
+                            className="wave-browser-tab-label" onClick={() => chooseTab(key)}>
+                            <i className="fa-solid fa-globe" aria-hidden="true" />
+                            <span>{t(browserTabLabel(key === activeKey ? currentUrl || url : url))}</span>
+                        </button>
+                        <button type="button" aria-label={t("Close browser tab")} title={t("Close browser tab")} className="px-1" onClick={() => closeTab(key)}>×</button>
+                    </div>
+                ))}
+            </div>
+            <button type="button" aria-label={t("New browser tab")} title={t("New browser tab")} className="wave-browser-new-tab"
+                onClick={addBlankTab}>+</button>
+        </div>
+    );
 
     return (
-        <Fragment>
+        <div className="relative flex h-full min-h-0 w-full flex-col">
             <MockBoundary fallback={<WebViewPreviewFallback url={metaUrl} />}>
-                <webview
-                    id="webview"
-                    className="webview"
-                    ref={model.webviewRef}
-                    src={metaUrlInitial}
-                    data-blockid={model.blockId}
-                    data-webcontentsid={webContentsId} // needed for emain
-                    preload={getWebviewPreloadUrl(env)}
-                    // @ts-expect-error This is a discrepancy between the React typing and the Chromium impl for webviewTag. Chrome webviewTag expects a string, while React expects a boolean.
-                    allowpopups="true"
-                    partition={webPartition}
-                    useragent={userAgent}
-                />
-            </MockBoundary>
-            {errorText && (
-                <div className="webview-error">
-                    <div>{errorText}</div>
+                {isBrowser && (tabBarHost ? createPortal(tabBar, tabBarHost) : tabBar)}
+                {isBrowser && navigation.length > 0 && (
+                    <div className="wave-browser-navigation">{renderHeaderElements(navigation, false)}</div>
+                )}
+                {loadError && (
+                    <div role="status" className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1 text-xs text-secondary">
+                        <span className="min-w-0 flex-1 truncate" title={loadError.url}>
+                            {t("Page failed to load")} ({loadError.description})
+                        </span>
+                        <button type="button" onClick={() => {
+                            // Electron 同时发送 did-fail-load 并拒绝 loadURL。
+                            void model.webviewRef.current?.loadURL(loadError.url).catch(() => {});
+                        }}>{t("Retry")}</button>
+                        <button type="button" aria-label={t("Dismiss loading message")} onClick={clearLoadError}>×</button>
+                    </div>
+                )}
+                <div className="relative min-h-0 flex-1">
+                    {tabs.map(({ key, url }) => {
+                        if (key !== activeKey && !initialUrls.current.has(key)) return null;
+                        if (!initialUrls.current.has(key)) initialUrls.current.set(key, initialSrc || model.ensureUrlScheme(url));
+                        return (
+                            <webview
+                                key={key}
+                                className="webview"
+                                style={{ display: key === activeKey ? undefined : "none" }}
+                                ref={(guest: WebviewTag | null) => {
+                                    if (guest) guests.current.set(key, guest);
+                                    else guests.current.delete(key);
+                                }}
+                                src={initialUrls.current.get(key)}
+                                data-blockid={key === activeKey ? model.blockId : undefined}
+                                data-browser-block={isBrowser ? model.blockId : undefined}
+                                data-browser-tab={isBrowser ? key : undefined}
+                                preload={getWebviewPreloadUrl(env)}
+                                // @ts-expect-error Electron expects a string for allowpopups.
+                                allowpopups="true"
+                                partition={webPartition}
+                                useragent={userAgent}
+                            />
+                        );
+                    })}
                 </div>
-            )}
+            </MockBoundary>
             <Search {...searchProps} />
             <BookmarkTypeahead model={model} blockRef={blockRef} />
-        </Fragment>
+        </div>
     );
 });
 

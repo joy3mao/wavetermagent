@@ -3,7 +3,7 @@
 
 /**
  * [INPUT]: 依赖 RpcApi 的 Acp*Command 与 wps 的 "acp:update" 事件；依赖 ./acp-reducer 折叠 session/update；依赖 fullConfigAtom 的 agents 配置和按标签页保存的会话入口
- * [OUTPUT]: 导出 AgentModel 单例及 AgentEntry 类型。历史时间线在接收事件时重建，加载成功后发布。
+ * [OUTPUT]: 导出 AgentModel 单例及 AgentEntry 类型。历史列表与时间线在接收事件时重建，加载成功后发布。
  * [POS]: agentpanel 的唯一状态源。组件只读它的 atom 并调用它的方法；keymodel、focusManager、term-model、builder 通过 focusInput/appendText 与它交互
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -93,6 +93,7 @@ export class AgentModel {
     private historyLoad: { sessionId: string; events: AcpEvent[]; timeline: HistoryTimeline } = null;
     // The in-flight session creation, shared so a prompt sent during warm-up joins it instead of starting a second session.
     sessionInit: Promise<void> = null;
+    private firstSessionPage: { generation: number; request: Promise<void> } | null = null;
     private connectionInit: Promise<AgentConnState> = null;
     private opening: Promise<CommandAcpConnectRtnData> = null;
     private closingId: Promise<string> = null;
@@ -500,7 +501,15 @@ export class AgentModel {
         if (globalStore.get(this.activeAgentAtom) == null) {
             return;
         }
-        await this.run(() => this.ensureSession());
+        await this.run(async () => {
+            await this.ensureSession();
+            const type = globalStore.get(this.activeAgentAtom)?.type;
+            if ((type === "claude" || type === "codex") && globalStore.get(this.sessionIdAtom) != null &&
+                globalStore.get(this.sessionListAtom) == null) {
+                // 会话就绪后预取历史。打开菜单可以复用同一请求。
+                void this.fetchSessionPage(null).catch(() => {});
+            }
+        });
     }
 
     async disconnect() {
@@ -827,13 +836,25 @@ export class AgentModel {
 
     // Lists sessions of every directory: an agent matches the cwd filter exactly, and earlier
     // sessions mostly live in project directories other than the one the panel is in now.
-    async fetchSessionPage(cursor: string) {
+    fetchSessionPage(cursor: string): Promise<void> {
+        if (cursor) return this.requestSessionPage(cursor);
+        const generation = this.agentGeneration;
+        if (this.firstSessionPage?.generation === generation) return this.firstSessionPage.request;
+        const request = this.requestSessionPage(null).finally(() => {
+            if (this.firstSessionPage?.request === request) this.firstSessionPage = null;
+        });
+        this.firstSessionPage = { generation, request };
+        return request;
+    }
+
+    private async requestSessionPage(cursor: string) {
         const conn = await this.ensureConnected();
         if (conn.capabilities?.sessionCapabilities?.list == null) {
             globalStore.set(this.sessionListAtom, []);
             return;
         }
         const rsp = await this.call("session/list", cursor ? { cursor } : {});
+        if (cursor && globalStore.get(this.sessionListCursorAtom) !== cursor) return;
         if (globalStore.get(this.connAtom).connId !== conn.connId) {
             return;
         }

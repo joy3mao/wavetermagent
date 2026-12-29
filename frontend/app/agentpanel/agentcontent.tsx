@@ -4,7 +4,7 @@
 /**
  * [INPUT]: 依赖 normalizeAgentMath 统一公式分隔符和 WaveStreamdown 渲染 Markdown；依赖 ./agent-fileopen 解析并打开本地路径；依赖 AgentModel 取会话 cwd
  * [OUTPUT]: 导出 AgentMarkdown、ContentBlockView、ContentBlocks、blocksToText、FilePathLink
- * [POS]: agentpanel 的内容块渲染层。消息、思考、工具调用内容都把 ACP ContentBlock 交给这里；它是文本、图片、音频、资源五种块的唯一渲染点
+ * [POS]: agentpanel 的内容块渲染层。历史消息和工具详情默认同步渲染。仅生成中的内容启用流式解析；它是文本、图片、音频、资源五种块的唯一渲染点
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 
@@ -38,7 +38,7 @@ function resolveImageSrc(src: string): string {
 
 type AgentMarkdownProps = { text: string; streaming?: boolean; className?: string };
 
-export const AgentMarkdown = memo(({ text, streaming, className }: AgentMarkdownProps) => {
+export const AgentMarkdown = memo(({ text, streaming = false, className }: AgentMarkdownProps) => {
     const cwd = AgentModel.getInstance().getSessionCwd();
     const prepared = useMemo(() => normalizeAgentMath(absolutizeMarkdownLinks(text, cwd)), [text, cwd]);
     return (

@@ -1,6 +1,13 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 接收 Electron 应用事件和渲染进程 IPC。
+// [OUTPUT]: 注册桌面操作、Web 菜单与语音入口。
+// [POS]: 将网页菜单的图片保存请求交给所属窗口和会话。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+import { appMenuText } from "./emain-menu";
+import { attachWebContextMenu } from "./web-context-menu";
 import * as electron from "electron";
 import { FastAverageColor } from "fast-average-color";
 import fs from "fs";
@@ -132,7 +139,7 @@ function getUrlInSession(session: Electron.Session, url: string): Promise<UrlInS
 }
 
 function saveImageFileWithNativeDialog(
-    sender: electron.WebContents,
+    ww: electron.BaseWindow,
     defaultFileName: string,
     mimeType: string,
     readStream: Readable
@@ -140,8 +147,7 @@ function saveImageFileWithNativeDialog(
     if (defaultFileName == null || defaultFileName == "") {
         defaultFileName = "image";
     }
-    const ww = electron.BrowserWindow.fromWebContents(sender);
-    if (ww == null) {
+    if (ww == null || ww.isDestroyed()) {
         readStream.destroy();
         return;
     }
@@ -165,7 +171,7 @@ function saveImageFileWithNativeDialog(
     defaultFileName = addExtensionIfNeeded(defaultFileName, mimeType);
     electron.dialog
         .showSaveDialog(ww, {
-            title: "Save Image",
+            title: appMenuText("Save Image"),
             defaultPath: defaultFileName,
             filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "heic"] }],
         })
@@ -193,6 +199,15 @@ function saveImageFileWithNativeDialog(
         });
 }
 
+function saveWebImage(contents: electron.WebContents, url: string) {
+    const host = contents.hostWebContents ?? contents;
+    const win = getWaveWindowByWebContentsId(host.id) ?? electron.BrowserWindow.fromWebContents(host);
+    if (!win || win.isDestroyed()) return;
+    getUrlInSession(contents.session, url)
+        .then(({ fileName, mimeType, stream }) => saveImageFileWithNativeDialog(win, fileName, mimeType, stream))
+        .catch((err) => console.error("error getting image", err));
+}
+
 export function initIpcHandlers() {
     registerVoiceIpc();
     electron.ipcMain.on("open-external", (event, url) => {
@@ -209,33 +224,10 @@ export function initIpcHandlers() {
         }
     });
 
-    electron.ipcMain.on("webview-image-contextmenu", (event: electron.IpcMainEvent, payload: { src: string }) => {
-        const menu = new electron.Menu();
-        const win = getWaveWindowByWebContentsId(event.sender.hostWebContents?.id);
-        if (win == null) {
-            return;
-        }
-        menu.append(
-            new electron.MenuItem({
-                label: "Save Image",
-                click: () => {
-                    const resultP = getUrlInSession(event.sender.session, payload.src);
-                    resultP
-                        .then((result) => {
-                            saveImageFileWithNativeDialog(
-                                event.sender.hostWebContents,
-                                result.fileName,
-                                result.mimeType,
-                                result.stream
-                            );
-                        })
-                        .catch((e) => {
-                            console.log("error getting image", e);
-                        });
-                },
-            })
-        );
-        menu.popup();
+    electron.app.on("web-contents-created", (_, contents) => {
+        if (contents.getType() !== "webview") return;
+        attachWebContextMenu(contents, saveWebImage, appMenuText);
+        contents.on("did-create-window", (popup) => attachWebContextMenu(popup.webContents, saveWebImage, appMenuText));
     });
 
     electron.ipcMain.on("webview-mouse-navigate", (event: electron.IpcMainEvent, direction: string) => {

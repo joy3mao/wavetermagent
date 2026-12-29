@@ -62,6 +62,7 @@ type AiSettingsType struct {
 }
 
 type SettingsType struct {
+	AppUILanguage                 string `json:"app:uilanguage,omitempty"`
 	AppClear                      bool   `json:"app:*,omitempty"`
 	AppGlobalHotkey               string `json:"app:globalhotkey,omitempty"`
 	AppDismissArchitectureWarning bool   `json:"app:dismissarchitecturewarning,omitempty"`

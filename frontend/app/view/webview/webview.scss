@@ -19,24 +19,6 @@
     will-change: transform;
 }
 
-.webview-error {
-    display: flex;
-    position: absolute;
-    background-color: black;
-    top: 0;
-    left: 0;
-    height: 100%;
-    width: 100%;
-    z-index: 100;
-    div {
-        font-size: x-large;
-        color: var(--error-color);
-        display: flex;
-        margin: auto;
-        padding: 30px;
-    }
-}
-
 .block-frame-div-url {
     background: rgba(255, 255, 255, 0.1);
     border-radius: 4px;
@@ -56,5 +38,90 @@
     .wave-iconbutton {
         width: fit-content !important;
         margin-right: 5px;
+    }
+}
+
+.wave-browser-tabs,
+.wave-browser-tab-list,
+.wave-browser-tab,
+.wave-browser-tab-label,
+.wave-browser-navigation {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.wave-browser-tabs {
+    width: 100%;
+    gap: 4px;
+}
+
+.wave-browser-tab-list {
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.wave-browser-tab {
+    flex: 0 0 auto;
+    gap: 4px;
+    padding: 2px 5px;
+    border-radius: 6px;
+
+    &:hover,
+    &.is-active {
+        background: rgba(255, 255, 255, 0.09);
+    }
+}
+
+.wave-browser-tab-label {
+    max-width: 14rem;
+    gap: 6px;
+    padding: 2px;
+
+    span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+.wave-browser-new-tab {
+    flex: 0 0 auto;
+    padding: 0 6px;
+}
+
+.wave-browser-navigation {
+    flex: 0 0 auto;
+    gap: 6px;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--border-color);
+
+    > .wave-iconbutton {
+        flex: 0 0 24px;
+    }
+
+    .block-frame-div-url {
+        display: flex;
+        align-items: center;
+        flex: 1;
+        min-width: 0;
+        min-height: 28px;
+
+        &:focus-within {
+            box-shadow: inset 0 0 0 1px var(--accent-color, #78a9ff);
+        }
+    }
+
+    .input-wrapper {
+        flex: 1;
+
+        input {
+            width: 100%;
+            min-height: 28px;
+            border: 0;
+            outline: 0;
+            background: transparent;
+        }
     }
 }

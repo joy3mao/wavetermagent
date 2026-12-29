@@ -8,6 +8,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
+import { uiText, type UiText } from "@/util/ui-language";
 import { AgentIconColors, getAgentIconColor } from "@/app/agentpanel/agent-colors";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import type { WaveConfigViewModel } from "@/app/view/waveconfig/waveconfig-model";
@@ -99,6 +100,7 @@ function EnabledSwitch({ enabled, onToggle }: EnabledSwitchProps) {
 }
 
 interface AgentFormProps {
+    t: UiText;
     agentId: string;
     config: AcpAgentConfigType;
     status: AcpAgentStatus;
@@ -107,7 +109,7 @@ interface AgentFormProps {
     onDelete: () => void;
 }
 
-const AgentForm = memo(({ agentId, config, status, onChange, onRename, onDelete }: AgentFormProps) => {
+const AgentForm = memo(({ agentId, config, status, onChange, onRename, onDelete, t }: AgentFormProps) => {
     const [idDraft, setIdDraft] = useState<string>(null);
     const [idError, setIdError] = useState<string>(null);
     const [envDraft, setEnvDraft] = useState<string>(null);
@@ -175,7 +177,7 @@ const AgentForm = memo(({ agentId, config, status, onChange, onRename, onDelete 
                 </div>
                 <div className="flex flex-1 min-w-0 gap-3">
                     <div className={FieldClassName}>
-                        <div className={LabelClassName}>Name</div>
+                        <div className={LabelClassName}>{t("Name")}</div>
                         <input
                             type="text"
                             className={InputClassName}
@@ -185,7 +187,7 @@ const AgentForm = memo(({ agentId, config, status, onChange, onRename, onDelete 
                         />
                     </div>
                     <label className="flex w-28 shrink-0 flex-col gap-1">
-                        <span className={LabelClassName}>Icon color</span>
+                        <span className={LabelClassName}>{t("Icon color")}</span>
                         <span className="relative">
                             <span
                                 aria-hidden="true"
@@ -200,7 +202,7 @@ const AgentForm = memo(({ agentId, config, status, onChange, onRename, onDelete 
                                 value={iconColor ? config["display:iconcolor"] : ""}
                                 onChange={(e) => setField("display:iconcolor", e.target.value)}
                             >
-                                <option value="">Auto</option>
+                                <option value="">{t("Auto")}</option>
                                 {Object.keys(AgentIconColors).map((color) => (
                                     <option key={color} value={color}>
                                         {color[0].toUpperCase() + color.slice(1)}
@@ -210,7 +212,7 @@ const AgentForm = memo(({ agentId, config, status, onChange, onRename, onDelete 
                         </span>
                     </label>
                     <label className="flex w-20 shrink-0 flex-col gap-1" title="Lower numbers appear first in the agent selector">
-                        <span className={LabelClassName}>Order</span>
+                        <span className={LabelClassName}>{t("Order")}</span>
                         <input
                             type="number"
                             className={cn(InputClassName, "tabular-nums")}
@@ -222,7 +224,7 @@ const AgentForm = memo(({ agentId, config, status, onChange, onRename, onDelete 
                 </div>
             </div>
             <div className={FieldClassName}>
-                <div className={LabelClassName}>Connection</div>
+                <div className={LabelClassName}>{t("Connection")}</div>
                 <select
                     className={cn(InputClassName, "cursor-pointer")}
                     value={connectionType}
@@ -234,7 +236,7 @@ const AgentForm = memo(({ agentId, config, status, onChange, onRename, onDelete 
                 </select>
             </div>
             <div className={FieldClassName}>
-                <div className={LabelClassName}>Executable path</div>
+                <div className={LabelClassName}>{t("Executable path")}</div>
                 <input
                     type="text"
                     className={cn(InputClassName, "font-mono")}
@@ -250,7 +252,7 @@ const AgentForm = memo(({ agentId, config, status, onChange, onRename, onDelete 
                 />
             </div>
             <div className={FieldClassName}>
-                <div className={LabelClassName}>Arguments (separated by spaces)</div>
+                <div className={LabelClassName}>{t("Arguments (separated by spaces)")}</div>
                 <input
                     type="text"
                     className={cn(InputClassName, "font-mono")}
@@ -260,7 +262,7 @@ const AgentForm = memo(({ agentId, config, status, onChange, onRename, onDelete 
                 />
             </div>
             <div className={FieldClassName}>
-                <div className={LabelClassName}>Environment variables (one KEY=VALUE per line)</div>
+                <div className={LabelClassName}>{t("Environment variables (one KEY=VALUE per line)")}</div>
                 <textarea
                     className={cn(InputClassName, "font-mono h-auto py-1.5 resize-y")}
                     rows={3}
@@ -297,6 +299,7 @@ interface AgentsVisualContentProps {
 export const AgentsVisualContent = memo(({ model }: AgentsVisualContentProps) => {
     const [fileContent, setFileContent] = useAtom(model.fileContentAtom);
     const fullConfig = useAtomValue(model.env.atoms.fullConfigAtom);
+    const t = uiText(fullConfig?.settings?.["app:uilanguage"]);
     const agents = useMemo(() => parseAgentsFile(fileContent), [fileContent]);
     const mergedAgents = fullConfig?.agents ?? {};
     const [statusMap, setStatusMap] = useState<{ [key: string]: AcpAgentStatus }>(null);
@@ -352,17 +355,17 @@ export const AgentsVisualContent = memo(({ model }: AgentsVisualContentProps) =>
     return (
         <div className="@container flex flex-col gap-4 p-6 h-full overflow-y-auto text-left [&>*]:shrink-0">
             <div>
-                <div className="text-lg font-semibold text-primary">ACP Agents</div>
+                <div className="text-lg font-semibold text-primary">{t("ACP Agents")}</div>
                 <div className="text-sm text-secondary mt-1">
-                    Agents that speak the Agent Client Protocol over stdio. Wave starts the executable with the
-                    arguments below and talks to it in the agent panel.
+                    {t("Agents that speak the Agent Client Protocol over stdio. Wave starts the executable with the arguments below and talks to it in the agent panel.")}
                 </div>
             </div>
             <div className="flex flex-col gap-3 [&>*]:shrink-0">
-                <div className="text-[12px] text-muted uppercase tracking-wide">Custom</div>
+                <div className="text-[12px] text-muted uppercase tracking-wide">{t("Custom")}</div>
                 {sortAgentIds(agents).map((id) => (
                     <AgentForm
                         key={id}
+                        t={t}
                         agentId={id}
                         config={agents[id] ?? ({} as AcpAgentConfigType)}
                         status={statusMap?.[id]}
@@ -380,7 +383,7 @@ export const AgentsVisualContent = memo(({ model }: AgentsVisualContentProps) =>
                     onClick={addAgent}
                 >
                     <i className="fa-solid fa-plus mr-1.5" />
-                    Add Agent
+                    {t("Add Agent")}
                 </button>
             </div>
         </div>

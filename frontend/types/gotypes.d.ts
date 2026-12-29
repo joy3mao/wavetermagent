@@ -1184,6 +1184,8 @@ declare global {
         "term:bellindicator"?: boolean;
         "term:osc52"?: string;
         "term:durable"?: boolean;
+        "web:active-tab"?: string;
+        "web:hide-first"?: boolean;
         "web:zoom"?: number;
         "web:hidenav"?: boolean;
         "web:partition"?: string;
@@ -1356,6 +1358,7 @@ declare global {
 
     // wconfig.SettingsType
     type SettingsType = {
+        "app:uilanguage"?: string;
         "app:*"?: boolean;
         "app:globalhotkey"?: string;
         "app:dismissarchitecturewarning"?: boolean;
