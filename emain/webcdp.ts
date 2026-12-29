@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // [INPUT]: 接收本机 CDP 命令并使用专用 Web 会话的 WebContents。
-// [OUTPUT]: 在运行时提供 Playwright 可连接的端点。
-// [POS]: 通过 Electron Debugger 转发网页命令。管理连接与目标的生命周期。
+// [OUTPUT]: 提供本机 CDP 浏览器与网页连接及 HTTP 目标列表。
+// [POS]: 通过 Electron Debugger 转发网页命令。Cookie 命令使用网页的存储分区。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { app, webContents } from "electron";
@@ -11,31 +11,67 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 
-import { activateCdpTab, closeCdpTab, createCdpTab } from "./webcdp-tabs";
+import { activateCdpTab, closeCdpTab, createCdpTab, getCdpWindow } from "./webcdp-tabs";
 
 const Loopback = "127.0.0.1";
 const ContextId = "wave-web";
+// Storage 命令省略 browserContextId 时使用默认上下文。Network 命令使用网页自身的分区。
+const cookieCommands = new Map([
+    ["Storage.getCookies", "Network.getAllCookies"],
+    ["Storage.setCookies", "Network.setCookies"],
+    ["Storage.clearCookies", "Network.clearBrowserCookies"],
+]);
 type Params = Record<string, any>;
 type Command = { id: number; method: string; params?: Params; sessionId?: string };
 type Target = {
     id: string;
     contents: Electron.WebContents;
     clients: Set<WebCdpConnection>;
+    pendingCommands: number;
 };
-type Attachment = { target: Target; nativeId?: string };
+type Attachment = { target: Target; nativeId?: string; parentId?: string };
+
+function ensureDebugger(target: Target) {
+    if (target.clients.size || target.pendingCommands) return;
+    const debuggerApi = target.contents.debugger;
+    if (debuggerApi.isAttached()) throw new Error("This Web block is already being debugged.");
+    debuggerApi.attach("1.3");
+}
+
+function releaseDebugger(target: Target) {
+    if (!target.clients.size && !target.pendingCommands && !target.contents.isDestroyed() &&
+        target.contents.debugger.isAttached()) {
+        target.contents.debugger.detach();
+    }
+}
+
+async function sendBrowserCommand(target: Target, method: string, params: Params) {
+    ensureDebugger(target);
+    target.pendingCommands++;
+    try {
+        return await target.contents.debugger.sendCommand(method, params);
+    } finally {
+        target.pendingCommands--;
+        releaseDebugger(target);
+    }
+}
 
 class WebCdpConnection {
     private attachments = new Map<string, Attachment>();
     private pageSessions = new Map<string, string>();
-    private autoAttach = false;
-    private discover = false;
+    private browserSessions = new Set<string>();
+    private directSessionId?: string;
+    private autoAttach = new Set<string | undefined>();
+    private discover = new Set<string | undefined>();
 
     constructor(
         private socket: WebSocket,
         private targets: Map<string, Target>,
         private version: Params,
-        private createTarget: (url: string) => Promise<Target>
+        private createTarget: (url: string) => Promise<Target>,
+        directTarget?: Target
     ) {
+        if (directTarget) this.directSessionId = this.attach(directTarget, undefined, false);
         socket.on("message", (data) => {
             let command: Command;
             try {
@@ -62,7 +98,10 @@ class WebCdpConnection {
     }
 
     private send(message: Params) {
-        if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+        if (this.socket.readyState === WebSocket.OPEN) {
+            if (message.sessionId === this.directSessionId) delete message.sessionId;
+            this.socket.send(JSON.stringify(message));
+        }
     }
 
     private targetInfo(target: Target) {
@@ -71,91 +110,107 @@ class WebCdpConnection {
             type: "page",
             title: target.contents.getTitle(),
             url: target.contents.getURL(),
-            attached: this.pageSessions.has(target.id),
+            attached: target.clients.has(this),
             canAccessOpener: false,
             browserContextId: ContextId,
         };
     }
 
     targetAdded(target: Target) {
-        if (this.discover)
-            this.send({ method: "Target.targetCreated", params: { targetInfo: this.targetInfo(target) } });
-        if (this.autoAttach) this.attach(target);
+        for (const sessionId of this.discover) {
+            this.send({ sessionId, method: "Target.targetCreated", params: { targetInfo: this.targetInfo(target) } });
+        }
+        for (const sessionId of this.autoAttach) this.tryAttach(target, sessionId);
     }
 
     targetChanged(target: Target) {
-        if (this.discover || this.pageSessions.has(target.id)) {
-            this.send({ method: "Target.targetInfoChanged", params: { targetInfo: this.targetInfo(target) } });
+        const scopes = new Set(this.discover);
+        for (const attachment of this.attachments.values()) {
+            if (attachment.target === target && !attachment.nativeId) scopes.add(attachment.parentId);
+        }
+        for (const sessionId of scopes) {
+            this.send({ sessionId, method: "Target.targetInfoChanged", params: { targetInfo: this.targetInfo(target) } });
         }
     }
 
     targetRemoved(target: Target) {
+        const direct = this.directSessionId && this.attachments.get(this.directSessionId)?.target === target;
         this.detach(target, false);
-        if (this.discover) this.send({ method: "Target.targetDestroyed", params: { targetId: target.id } });
+        if (direct) this.socket.close();
+        for (const sessionId of this.discover) {
+            this.send({ sessionId, method: "Target.targetDestroyed", params: { targetId: target.id } });
+        }
     }
 
-    private attach(target: Target): string {
-        const existing = this.pageSessions.get(target.id);
+    private attach(target: Target, parentId?: string, notify = true): string {
+        const existing = parentId == null ? this.pageSessions.get(target.id) : undefined;
         if (existing != null) return existing;
-        const debuggerApi = target.contents.debugger;
-        if (target.clients.size === 0) {
-            if (debuggerApi.isAttached()) throw new Error("This Web block is already being debugged.");
-            debuggerApi.attach("1.3");
-        }
+        ensureDebugger(target);
         target.clients.add(this);
         const id = randomUUID();
-        this.pageSessions.set(target.id, id);
-        this.attachments.set(id, { target });
-        this.send({
-            method: "Target.attachedToTarget",
-            params: { sessionId: id, targetInfo: this.targetInfo(target), waitingForDebugger: false },
-        });
+        if (parentId == null) this.pageSessions.set(target.id, id);
+        this.attachments.set(id, { target, parentId });
+        if (notify) {
+            this.send({
+                sessionId: parentId,
+                method: "Target.attachedToTarget",
+                params: { sessionId: id, targetInfo: this.targetInfo(target), waitingForDebugger: false },
+            });
+        }
         return id;
     }
 
-    private detach(target: Target, release = true) {
-        const sessionId = this.pageSessions.get(target.id);
-        if (sessionId == null) return;
-        this.pageSessions.delete(target.id);
-        for (const [id, attachment] of this.attachments) {
-            if (attachment.target === target) this.attachments.delete(id);
+    private detachSession(id: string, release = true, details?: Params) {
+        const attachment = this.attachments.get(id);
+        if (!attachment) return;
+        const { target, parentId } = attachment;
+        this.attachments.delete(id);
+        if (this.pageSessions.get(target.id) === id) this.pageSessions.delete(target.id);
+        for (const [childId, child] of this.attachments) {
+            if (child.parentId === id) this.detachSession(childId, release);
         }
-        target.clients.delete(this);
-        this.send({ method: "Target.detachedFromTarget", params: { sessionId, targetId: target.id } });
-        if (
-            release &&
-            target.clients.size === 0 &&
-            !target.contents.isDestroyed() &&
-            target.contents.debugger.isAttached()
-        ) {
-            target.contents.debugger.detach();
+        this.send({
+            sessionId: parentId,
+            method: "Target.detachedFromTarget",
+            params: { targetId: target.id, ...details, sessionId: id },
+        });
+        if (![...this.attachments.values()].some((other) => other.target === target)) {
+            target.clients.delete(this);
+            if (release) releaseDebugger(target);
+        }
+    }
+
+    private detach(target: Target, release = true) {
+        for (const [id, attachment] of this.attachments) {
+            if (attachment.target === target) this.detachSession(id, release);
         }
     }
 
     nativeMessage(target: Target, method: string, params: Params, nativeId?: string) {
-        const live = this.pageSessions.get(target.id);
-        if (live == null) return;
-        const child = (value: string) =>
-            Array.from(this.attachments.entries()).find(
-                ([, attached]) => attached.target === target && attached.nativeId === value
-            )?.[0];
-        const sessionId = nativeId ? child(nativeId) : live;
-        if (sessionId == null) return;
-        if (method === "Target.attachedToTarget") {
-            const id = randomUUID();
-            this.attachments.set(id, { target, nativeId: params.sessionId });
-            params = { ...params, sessionId: id };
-        } else if (method === "Target.detachedFromTarget") {
-            const id = child(params.sessionId);
-            if (id == null) return;
-            this.attachments.delete(id);
-            params = { ...params, sessionId: id };
+        const sessions = [...this.attachments].filter(([, attached]) =>
+            attached.target === target && attached.nativeId === (nativeId || undefined)
+        );
+        for (const [sessionId] of sessions) {
+            let eventParams = params;
+            if (method === "Target.attachedToTarget") {
+                const id = randomUUID();
+                this.attachments.set(id, { target, nativeId: params.sessionId, parentId: sessionId });
+                eventParams = { ...params, sessionId: id };
+            } else if (method === "Target.detachedFromTarget") {
+                const child = [...this.attachments].find(([, attached]) =>
+                    attached.parentId === sessionId && attached.nativeId === params.sessionId
+                );
+                if (!child) continue;
+                this.detachSession(child[0], true, params);
+                continue;
+            }
+            this.send({ sessionId, method, params: eventParams });
         }
-        this.send({ sessionId, method, params });
     }
 
     private async dispatch({ method, params = {}, sessionId }: Command): Promise<any> {
-        if (sessionId != null) {
+        sessionId ??= this.directSessionId;
+        if (sessionId != null && !this.browserSessions.has(sessionId)) {
             const attachment = this.attachments.get(sessionId);
             if (attachment == null) throw new Error("The Web block is no longer attached.");
             if (!attachment.nativeId && method === "Page.bringToFront") {
@@ -166,10 +221,13 @@ class WebCdpConnection {
                 await closeCdpTab(attachment.target.contents);
                 return {};
             }
+            if (method === "Browser.getWindowForTarget" && params.targetId == null) {
+                return getCdpWindow(attachment.target.contents);
+            }
             if (method.startsWith("Browser.")) throw new Error("This CDP session only controls its Web block.");
             if (method === "Target.detachFromTarget") {
                 const child = this.attachments.get(params.sessionId);
-                if (child?.target !== attachment.target || child.nativeId == null)
+                if (child?.parentId !== sessionId || child.nativeId == null)
                     throw new Error("Unknown child target.");
                 params = { sessionId: child.nativeId };
             } else if (
@@ -181,10 +239,19 @@ class WebCdpConnection {
             }
             if (params.browserContextId != null)
                 throw new Error("Explicit browser context selection is not supported.");
-            return attachment.target.contents.debugger.sendCommand(method, params, attachment.nativeId);
+            return attachment.target.contents.debugger.sendCommand(cookieCommands.get(method) ?? method, params, attachment.nativeId);
         }
 
         switch (method) {
+            case "Target.attachToBrowserTarget": {
+                const id = randomUUID();
+                this.browserSessions.add(id);
+                return { sessionId: id };
+            }
+            case "Browser.getWindowForTarget":
+                return getCdpWindow(this.requireTarget(params.targetId).contents);
+            case "Schema.getDomains":
+                return sendBrowserCommand(this.requireAnyTarget(), method, params);
             case "Browser.getVersion":
                 return this.version;
             case "Browser.setDownloadBehavior":
@@ -207,29 +274,45 @@ class WebCdpConnection {
             case "Target.getTargets":
                 return { targetInfos: Array.from(this.targets.values(), (target) => this.targetInfo(target)) };
             case "Target.getBrowserContexts":
-                return { browserContextIds: [] };
+                return { browserContextIds: [ContextId] };
             case "Target.setDiscoverTargets":
-                if (!this.discover && params.discover) {
-                    this.discover = true;
+                if (!params.discover) this.discover.delete(sessionId);
+                else if (!this.discover.has(sessionId)) {
+                    this.discover.add(sessionId);
                     for (const target of this.targets.values()) {
-                        this.send({ method: "Target.targetCreated", params: { targetInfo: this.targetInfo(target) } });
+                        this.send({ sessionId, method: "Target.targetCreated", params: { targetInfo: this.targetInfo(target) } });
                     }
                 }
-                this.discover = !!params.discover;
                 return {};
             case "Target.setAutoAttach":
-                this.autoAttach = !!params.autoAttach;
-                for (const target of this.targets.values()) {
-                    if (this.autoAttach) this.tryAttach(target);
-                    else this.detach(target);
+                if (params.autoAttach) {
+                    this.autoAttach.add(sessionId);
+                    for (const target of this.targets.values()) this.tryAttach(target, sessionId);
+                } else {
+                    this.autoAttach.delete(sessionId);
+                    for (const [id, attachment] of this.attachments) {
+                        if (attachment.parentId === sessionId && !attachment.nativeId) this.detachSession(id);
+                    }
                 }
                 return {};
             case "Target.attachToTarget":
-                return { sessionId: this.attach(this.requireTarget(params.targetId)) };
+                return { sessionId: this.attach(this.requireTarget(params.targetId), sessionId) };
             case "Target.detachFromTarget": {
-                const attachment = this.attachments.get(params.sessionId);
-                if (attachment == null || attachment.nativeId != null) throw new Error("Unknown Web block session.");
-                this.detach(attachment.target);
+                const id = params.sessionId;
+                if (sessionId == null && this.browserSessions.delete(id)) {
+                    this.discover.delete(id);
+                    this.autoAttach.delete(id);
+                    for (const [childId, child] of this.attachments) {
+                        if (child.parentId === id) this.detachSession(childId);
+                    }
+                    this.send({ method: "Target.detachedFromTarget", params: { sessionId: id } });
+                    return {};
+                }
+                const attachment = this.attachments.get(id);
+                if (attachment == null || attachment.parentId !== sessionId || attachment.nativeId != null) {
+                    throw new Error("Unknown Web block session.");
+                }
+                this.detachSession(id);
                 return {};
             }
             case "Target.activateTarget":
@@ -245,28 +328,40 @@ class WebCdpConnection {
                 const target = await this.createTarget(params.url || "about:blank");
                 return { targetId: target.id };
             }
+            case "Network.getAllCookies":
             case "Storage.getCookies":
             case "Storage.setCookies":
             case "Storage.clearCookies": {
                 if (params.browserContextId != null && params.browserContextId !== ContextId) {
                     throw new Error("This CDP endpoint only controls Wave Web blocks.");
                 }
-                const attachment = this.attachments.get(this.pageSessions.values().next().value);
-                if (attachment == null) throw new Error("Open a Web block first.");
                 const { browserContextId: _context, ...cookieParams } = params;
-                return attachment.target.contents.debugger.sendCommand(method, cookieParams);
+                return sendBrowserCommand(this.requireAnyTarget(), cookieCommands.get(method) ?? method, cookieParams);
             }
             default:
                 throw new Error("This CDP endpoint only controls Wave Web blocks.");
         }
     }
 
-    private tryAttach(target: Target) {
+    private tryAttach(target: Target, sessionId?: string) {
+        if ([...this.attachments.values()].some((attachment) =>
+            attachment.target === target && attachment.parentId === sessionId && !attachment.nativeId
+        )) return;
         try {
-            this.attach(target);
+            this.attach(target, sessionId);
         } catch (error) {
             console.log("Could not attach CDP to Web block", error);
         }
+    }
+
+    private requireAnyTarget() {
+        for (const { target } of this.attachments.values()) {
+            if (!target.contents.isDestroyed()) return target;
+        }
+        for (const target of this.targets.values()) {
+            if (!target.contents.isDestroyed()) return target;
+        }
+        throw new Error("No live Web page is available on this CDP endpoint.");
     }
 
     private requireTarget(id: string) {
@@ -306,35 +401,55 @@ export async function startWebCdpBridge(port: number, webSession: Electron.Sessi
             res.writeHead(403).end();
             return;
         }
-        if (req.method !== "GET" || !["/json/version", "/json/version/"].includes(req.url)) {
+        const route = req.url?.replace(/\/$/, "");
+        if (req.method !== "GET") {
             res.writeHead(404).end();
             return;
         }
-        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(info));
+        if (route === "/json/version") {
+            res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(info));
+        } else if (route === "/json" || route === "/json/list") {
+            const pages = [...targets.values()].filter(({ contents }) => !contents.isDestroyed()).map(({ id, contents }) => ({
+                id,
+                type: "page",
+                title: contents.getTitle(),
+                url: contents.getURL(),
+                webSocketDebuggerUrl: `ws://${bridgeHost}/devtools/page/${id}`,
+            }));
+            res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(pages));
+        } else {
+            res.writeHead(404).end();
+        }
     });
     server.on("upgrade", (req, socket, head) => {
-        if (req.headers.host !== bridgeHost || req.headers.origin || req.url !== browserPath) {
+        const pagePrefix = "/devtools/page/";
+        const target = req.url?.startsWith(pagePrefix) ? targets.get(req.url.slice(pagePrefix.length)) : undefined;
+        if (req.headers.host !== bridgeHost || req.headers.origin ||
+            (req.url !== browserPath && (!target || target.contents.isDestroyed()))) {
             socket.destroy();
             return;
         }
-        sockets.handleUpgrade(req, socket, head, (client) => sockets.emit("connection", client));
-    });
-    sockets.on("connection", (socket) => {
-        const connection = new WebCdpConnection(socket, targets, version, async (url) => {
-            const contents = await createCdpTab(url, webSession, tabId);
-            const id = contents.getOrCreateDevToolsTargetId();
-            const target = targets.get(id);
-            if (!target) throw new Error("Wave did not register the new browser target.");
-            return target;
+        sockets.handleUpgrade(req, socket, head, (client) => {
+            try {
+                const connection = new WebCdpConnection(client, targets, version, async (url) => {
+                    const contents = await createCdpTab(url, webSession, tabId);
+                    const result = targets.get(contents.getOrCreateDevToolsTargetId());
+                    if (!result) throw new Error("Wave did not register the new browser target.");
+                    return result;
+                }, target);
+                connections.add(connection);
+                client.once("close", () => connections.delete(connection));
+            } catch (error) {
+                console.log("Could not attach the CDP WebSocket", error);
+                client.close(1011);
+            }
         });
-        connections.add(connection);
-        socket.once("close", () => connections.delete(connection));
     });
 
     function watch(contents: Electron.WebContents) {
         if (contents.isDestroyed() || contents.getType() !== "webview" || contents.session !== webSession) return;
         const id = contents.getOrCreateDevToolsTargetId();
-        const target: Target = { id, contents, clients: new Set() };
+        const target: Target = { id, contents, clients: new Set(), pendingCommands: 0 };
         const debuggerApi = contents.debugger;
         const start = () => {
             if (!targets.has(id) && !contents.isDestroyed()) {
@@ -356,7 +471,7 @@ export async function startWebCdpBridge(port: number, webSession: Electron.Sessi
             for (const connection of target.clients) connection.nativeMessage(target, method, params, sessionId);
         };
         const detached = () => {
-            for (const connection of target.clients) connection.targetRemoved(target);
+            for (const connection of [...target.clients]) connection.targetRemoved(target);
         };
         const cleanup = () => {
             contents.removeListener("did-finish-load", update);

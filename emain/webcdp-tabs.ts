@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // [INPUT]: 接收 CDP 标签操作及专用会话的 WebContents。
-// [OUTPUT]: 通过区块元数据创建、选中或关闭浏览器标签。
+// [OUTPUT]: 提供浏览器标签操作及所属窗口的尺寸。
 // [POS]: 用实际挂载的 WebView 对应 CDP 目标。只操作内置浏览器。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -78,4 +78,14 @@ export async function closeCdpTab(contents: Electron.WebContents) {
     const updates = key === "url" ? { "web:hide-first": true } : { [key]: null };
     if (key === meta["web:active-tab"]) updates["web:active-tab"] = next;
     await RpcApi.SetMetaCommand(ElectronWshClient, { oref: ref, meta: updates as MetaType });
+}
+
+export function getCdpWindow(contents: Electron.WebContents) {
+    const host = contents.hostWebContents;
+    const window = host && getWaveWindowByWebContentsId(host.id);
+    if (!window || window.isDestroyed()) throw new Error("The Wave window is closed.");
+    const { x, y, width, height } = window.getBounds();
+    const windowState = window.isFullScreen() ? "fullscreen" : window.isMinimized() ? "minimized"
+        : window.isMaximized() ? "maximized" : "normal";
+    return { windowId: window.id, bounds: { left: x, top: y, width, height, windowState } };
 }
