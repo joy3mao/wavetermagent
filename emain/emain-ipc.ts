@@ -3,12 +3,13 @@
 
 // [INPUT]: 接收 Electron 应用事件和渲染进程 IPC。
 // [OUTPUT]: 注册桌面操作、Web 菜单与语音入口。
-// [POS]: 将网页菜单的图片保存请求交给所属窗口和会话。
+// [POS]: 按所属窗口分发网页提示和图片保存请求。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { browserSessionOwner, prepareBrowserSession } from "./browser-settings";
 import { appMenuText } from "./emain-menu";
 import { attachWebContextMenu } from "./web-context-menu";
+import { showWebPrompt } from "./web-prompt";
 import * as electron from "electron";
 import { FastAverageColor } from "fast-average-color";
 import fs from "fs";
@@ -229,6 +230,30 @@ export function initIpcHandlers() {
         if (contents.getType() !== "webview") return;
         attachWebContextMenu(contents, saveWebImage, appMenuText);
         contents.on("did-create-window", (popup) => attachWebContextMenu(popup.webContents, saveWebImage, appMenuText));
+    });
+
+    electron.ipcMain.on("webview-prompt", (event, message: unknown, initialValue: unknown) => {
+        const guest = event.sender;
+        const host = guest.hostWebContents;
+        const parent = host && getWaveWindowByWebContentsId(host.id);
+        const tabId = browserSessionOwner(guest.session);
+        const sourceUrl = URL.parse(event.senderFrame?.url ?? "");
+        if (
+            guest.getType() !== "webview" || !parent || parent.isDestroyed() ||
+            !tabId || parent.activeTabView?.waveTabId !== tabId ||
+            !sourceUrl || typeof message !== "string" || typeof initialValue !== "string"
+        ) {
+            event.returnValue = null;
+            return;
+        }
+        const origin = sourceUrl.origin === "null" ? sourceUrl.protocol : sourceUrl.origin;
+        void showWebPrompt(parent, guest, origin, message, initialValue).then(
+            (answer) => { event.returnValue = answer; },
+            (error) => {
+                console.error("Could not create the website prompt", error);
+                event.returnValue = null;
+            }
+        );
     });
 
     electron.ipcMain.on("webview-mouse-navigate", (event: electron.IpcMainEvent, direction: string) => {

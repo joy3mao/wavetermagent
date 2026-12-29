@@ -72,6 +72,8 @@ const Chinese: Record<string, string> = {
     Disabled: "已禁用",
     Save: "保存",
     Cancel: "取消",
+    OK: "确定",
+    "Website Prompt": "网页提示",
     Close: "关闭",
     Delete: "删除",
     Edit: "编辑",
