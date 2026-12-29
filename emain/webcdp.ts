@@ -3,12 +3,12 @@
 
 // [INPUT]: 接收本机 CDP 命令并使用专用 Web 会话的 WebContents。
 // [OUTPUT]: 提供本机 CDP 浏览器与网页连接及 HTTP 目标列表。
-// [POS]: 按网页转发 CDP 命令。键盘、IME 与点击先取得目标 WebView 焦点。
+// [POS]: 按网页转发 CDP 命令。刷新只重载目标 WebView。键盘、IME 与点击先取得网页焦点。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { app, webContents } from "electron";
 import { randomUUID } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 
 import { activateCdpTab, closeCdpTab, createCdpTab, getCdpWindow, withCdpTabFocus } from "./webcdp-tabs";
@@ -237,6 +237,23 @@ class WebCdpConnection {
                 await closeCdpTab(attachment.target.contents);
                 return {};
             }
+            if (method === "Page.reload") {
+                if (attachment.nativeId) throw new Error("Reload requires the browser page's top-level CDP session.");
+                const contents = attachment.target.contents;
+                if (params.scriptToEvaluateOnLoad) {
+                    throw new Error("Page.reload does not support a reload script in Wave.");
+                }
+                if (params.loaderId != null) {
+                    const { frameTree } = await contents.debugger.sendCommand("Page.getFrameTree");
+                    if (frameTree.frame.loaderId !== params.loaderId) {
+                        throw new Error("Reload was discarded because the page already navigated.");
+                    }
+                }
+                // Chromium 的 Page.reload 会刷新 GuestView 的宿主。只重载网页自身。
+                if (params.ignoreCache) contents.reloadIgnoringCache();
+                else contents.reload();
+                return {};
+            }
             if (method === "Browser.getWindowForTarget" && params.targetId == null) {
                 return getCdpWindow(attachment.target.contents);
             }
@@ -394,6 +411,11 @@ class WebCdpConnection {
 export async function startWebCdpBridge(port: number, webSession: Electron.Session, tabId: string): Promise<() => Promise<void>> {
     const browserPath = `/devtools/browser/${randomUUID()}`;
     const bridgeHost = `${Loopback}:${port}`;
+    const localhostHost = `localhost:${port}`;
+    const isLocalRequest = ({ headers }: IncomingMessage) => {
+        const host = headers.host?.toLowerCase();
+        return headers.origin == null && (host === bridgeHost || host === localhostHost);
+    };
     const chromeVersion = `Chrome/${process.versions.chrome}`;
     const version = {
         protocolVersion: "1.3",
@@ -415,7 +437,7 @@ export async function startWebCdpBridge(port: number, webSession: Electron.Sessi
     const watchers = new Map<Electron.WebContents, () => void>();
 
     const server = createServer((req, res) => {
-        if (req.headers.host !== bridgeHost || req.headers.origin) {
+        if (!isLocalRequest(req)) {
             res.writeHead(403).end();
             return;
         }
@@ -442,7 +464,7 @@ export async function startWebCdpBridge(port: number, webSession: Electron.Sessi
     server.on("upgrade", (req, socket, head) => {
         const pagePrefix = "/devtools/page/";
         const target = req.url?.startsWith(pagePrefix) ? targets.get(req.url.slice(pagePrefix.length)) : undefined;
-        if (req.headers.host !== bridgeHost || req.headers.origin ||
+        if (!isLocalRequest(req) ||
             (req.url !== browserPath && (!target || target.contents.isDestroyed()))) {
             socket.destroy();
             return;
