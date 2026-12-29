@@ -15,7 +15,7 @@ import * as services from "../frontend/app/store/services";
 import { initElectronWshrpc, shutdownWshrpc } from "../frontend/app/store/wshrpcutil-base";
 import { fireAndForget, sleep } from "../frontend/util/util";
 import { AuthKey, configureAuthKeyRequestInjection } from "./authkey";
-import { initBrowserSettings } from "./browser-settings";
+import { removeClosedBrowserDirectories } from "./browser-settings";
 import {
     getActivityState,
     getAndClearTermCommandsDurable,
@@ -418,7 +418,7 @@ async function appMain() {
         console.log("error initializing wshrpc", e);
     }
     const fullConfig = await RpcApi.GetFullConfigCommand(ElectronWshClient);
-    await initBrowserSettings(fullConfig?.settings);
+    await removeClosedBrowserDirectories().catch((error) => console.error("Could not clean browser directories", error));
     checkIfRunningUnderARM64Translation(fullConfig);
     if (fullConfig?.settings?.["app:confirmquit"] != null) {
         confirmQuit = fullConfig.settings["app:confirmquit"];

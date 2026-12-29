@@ -16,6 +16,7 @@ import {
     setWasActive,
     setWasInFg,
 } from "./emain-activity";
+import { closeTabBrowser } from "./browser-settings";
 import { log } from "./emain-log";
 import { getElectronAppBasePath, isDev, unamePlatform } from "./emain-platform";
 import { getOrCreateWebViewForTab, getWaveTabViewByWebContentsId, WaveTabView } from "./emain-tabview";
@@ -609,6 +610,7 @@ export class WaveBrowserWindow extends BaseWindow {
                             return;
                         }
                         this.removeTabViewLater(tabId, 1000);
+                        await closeTabBrowser(tabId).catch((error) => console.error("Could not clear closed browser", error));
                         if (rtn.closewindow) {
                             this.close();
                             return;
@@ -853,7 +855,11 @@ ipcMain.on("delete-workspace", (event, workspaceId) => {
             return;
         }
 
+        const workspace = await WorkspaceService.GetWorkspace(workspaceId);
         const newWorkspaceId = await WorkspaceService.DeleteWorkspace(workspaceId);
+        await Promise.all((workspace?.tabids ?? []).map((tabId) =>
+            closeTabBrowser(tabId).catch((error) => console.error("Could not clear closed browser", error))
+        ));
         console.log("delete-workspace done", workspaceId, ww?.waveWindowId);
         if (ww?.workspaceId == workspaceId) {
             if (newWorkspaceId) {

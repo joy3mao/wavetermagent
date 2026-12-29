@@ -121,16 +121,8 @@ Use the panel's sign-in prompt if the adapter requests authentication. If you in
 | markdown:fontsize                    | float64  | font size for the normal text when rendering markdown in preview. headers are scaled up from this size, (default 14px)                                                                                                                                        |
 | markdown:fixedfontsize               | float64  | font size for the code blocks when rendering markdown in preview (default is 12px)                                                                                                                                                                            |
 | web:openlinksinternally              | bool     | set to false to open web links in external browser                                                                                                                                                                                                            |
-| web:defaulturl                       | string   | default web page to open in the web widget when no url is provided (homepage)                                                                                                                                                                                 |
+| web:defaulturl                       | string   | Home page for new browsers. Defaults to a blank page.                                                                                                                                                                                 |
 | web:defaultsearch                    | string   | search template for web searches. e.g. `https://www.google.com/search?q={query}`. "\{query}" gets replaced by search term                                                                                                                                     |
-| web:cdpenabled                       | bool     | Enable the local CDP bridge for Playwright and other CDP clients. Defaults to false. Changes apply immediately. |
-| web:cdpport                          | int      | Local CDP bridge port. Defaults to 9222. Valid values are 1024–65535. Changing the port disconnects existing CDP clients. |
-| web:proxymode                        | string   | proxy mode for web blocks: `system` (default), `direct`, `fixed` (uses `web:proxyserver`) or `pac` (uses `web:proxypacurl`). Changes apply immediately                                                                                                          |
-| web:proxyserver                      | string   | proxy server for `fixed` mode, e.g. `http://127.0.0.1:7890` or `socks5://127.0.0.1:1080`                                                                                                                                                                      |
-| web:requestheaders | object | HTTP request headers to set for all Web blocks, keyed by header name. Changes apply on the next request. |
-| web:responseheaders | object | HTTP response headers to override in all Web blocks, keyed by header name. |
-| web:proxybypass                      | string   | comma-separated hosts that skip the proxy in `fixed` mode, e.g. `*.example.com,10.0.0.0/8`. Localhost is always bypassed                                                                                                                                      |
-| web:proxypacurl                      | string   | PAC script for `pac` mode, for per-site auto-switch rules. Accepts an http(s) URL, a `file://` URL, or an absolute local path (e.g. `/path/to/proxy.pac`, `~/proxy.pac`)                                                                                  |
 | autoupdate:enabled                   | bool     | enable/disable checking for updates (requires app restart)                                                                                                                                                                                                    |
 | autoupdate:intervalms                | float64  | time in milliseconds to wait between update checks (requires app restart)                                                                                                                                                                                     |
 | autoupdate:installonquit             | bool     | whether to automatically install updates on quit (requires app restart)                                                                                                                                                                                       |
@@ -179,7 +171,6 @@ For reference, this is the current default configuration (v0.14.0):
     "conn:askbeforewshinstall": true,
     "conn:wshenabled": true,
     "editor:minimapenabled": true,
-    "web:defaulturl": "https://github.com/wavetermdev/waveterm",
     "web:defaultsearch": "https://www.google.com/search?q={query}",
     "window:tilegapsize": 3,
     "window:maxtabcachesize": 10,
@@ -229,16 +220,18 @@ Web blocks automatically fit pages with horizontal overflow to the block width. 
 
 ## Browser CDP Debugging
 
-In **Wave Config → Browser**, enable CDP and set the port. Changes apply when saved. The bridge listens on the loopback address. It exposes the embedded Web blocks to local CDP clients. All Web blocks use the same persistent browser session and Browser proxy settings. Wave’s own interface uses its original session. Existing website sessions stored in the old partition require a new sign-in in the Web blocks.
+Open a Browser block and choose **gear menu → CDP and Proxy Settings**. Each Wave tab has its own browser, proxy, headers, cookies and site storage. Enable CDP on the current browser and choose a free port between 1024 and 65535. The endpoint listens on loopback and lists pages in that browser. Saving a new port disconnects existing clients.
+
+Copy the command from Browser Settings. The session name uses the first eight characters of the workspace ID, an underscore, and the Wave tab name.
 
 ```sh
-playwright-cli -s=wave attach --cdp=http://127.0.0.1:9222
-playwright-cli -s=wave tab-list
-playwright-cli -s=wave tab-select 0
-playwright-cli -s=wave snapshot
+playwright-cli -s=2b147139_T3 attach --cdp=http://127.0.0.1:9226
+playwright-cli -s=2b147139_T3 tab-list
+playwright-cli -s=2b147139_T3 tab-new https://example.com
+playwright-cli -s=2b147139_T3 detach
 ```
 
-Open a Web block before connecting. Select the index matching the website URL. Open additional Web blocks in a Wave terminal with `wsh web open <url>`. The bridge displays this command when a CDP client requests a new tab. If a new block is missing from the list, detach and attach again. Run `playwright-cli -s=wave detach` to disconnect.
+Quitting Wave retains browser settings and site data for saved Wave tabs. Closing a Wave tab clears its browser data and removes its partition directory once Chromium releases it. Browser clearing commands apply to the current browser.
 
 ## WebBookmarks Configuration
 

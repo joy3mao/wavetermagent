@@ -7,11 +7,11 @@
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { RpcApi } from "@/app/store/wshclientapi";
-import { BaseWindow, webContents } from "electron";
+import { webContents } from "electron";
 import { setTimeout } from "node:timers/promises";
 import { v7 as uuidv7 } from "uuid";
-import { getWaveTabViewByWebContentsId } from "./emain-tabview";
-import { getAllWaveWindows, getWaveWindowByWebContentsId } from "./emain-window";
+import { getWaveTabView, getWaveTabViewByWebContentsId } from "./emain-tabview";
+import { getWaveWindowByWebContentsId } from "./emain-window";
 import { ElectronWshClient } from "./emain-wsh";
 
 type BrowserTab = { blockId: string; key: string };
@@ -32,12 +32,10 @@ async function findBrowserTab(contents: Electron.WebContents): Promise<BrowserTa
     return tab;
 }
 
-export async function createCdpTab(url: string, session: Electron.Session): Promise<Electron.WebContents> {
+export async function createCdpTab(url: string, session: Electron.Session, tabId: string): Promise<Electron.WebContents> {
     if (!/^https?:\/\/|^about:blank$/i.test(url)) throw new Error("Use an HTTP(S) URL or about:blank.");
-    const windows = getAllWaveWindows().filter((win) => !win.isDestroyed() && !win.activeTabView?.webContents.isDestroyed());
-    const focused = BaseWindow.getFocusedWindow();
-    const view = (windows.find((win) => win.id === focused?.id) ?? windows[0])?.activeTabView;
-    if (!view) throw new Error("Open a Wave window before creating a browser tab.");
+    const view = getWaveTabView(tabId);
+    if (!view || view.webContents.isDestroyed()) throw new Error("Open the Wave tab that owns this browser.");
     const key = "web:tab:" + uuidv7();
     await RpcApi.CreateBlockCommand(ElectronWshClient, {
         tabid: view.waveTabId,

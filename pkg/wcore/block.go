@@ -1,6 +1,11 @@
 // Copyright 2025, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 接收工作区标签页、区块定义和运行选项。
+// [OUTPUT]: 在事务内创建或删除区块及其关联数据。
+// [POS]: 保证每个 Wave 标签页最多有一个浏览器区块。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package wcore
 
 import (
@@ -135,6 +140,17 @@ func createBlockObj(ctx context.Context, tabId string, blockDef *waveobj.BlockDe
 		tab, _ := wstore.DBGet[*waveobj.Tab](tx.Context(), tabId)
 		if tab == nil {
 			return nil, fmt.Errorf("tab not found: %q", tabId)
+		}
+		if blockDef.Meta.GetString(waveobj.MetaKey_View, "") == "web" {
+			for _, id := range tab.BlockIds {
+				block, err := wstore.DBGet[*waveobj.Block](tx.Context(), id)
+				if err != nil {
+					return nil, err
+				}
+				if block != nil && block.Meta.GetString(waveobj.MetaKey_View, "") == "web" {
+					return nil, fmt.Errorf("this Wave tab already has a browser")
+				}
+			}
 		}
 		blockId := uuid.NewString()
 		blockData := &waveobj.Block{

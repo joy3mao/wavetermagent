@@ -3,7 +3,7 @@
 
 // [INPUT]: 读取 Web 区块模型及浏览器会话名称。
 // [OUTPUT]: 提供嵌入式 WebView 和导航操作。
-// [POS]: 浏览器标签共享区块配置与 Electron 会话。区块标题栏容纳标签。独立导航栏显示当前网页地址。切换时重新绑定当前网页事件。主框架失败仅在对应标签显示提示条。
+// [POS]: 浏览器标签共享所属 Wave 标签页的网络配置和会话。区块标题栏根据各网页的标题更新标签。独立导航栏显示当前网页地址。切换时重新绑定当前网页事件。主框架失败仅在对应标签显示提示条。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { renderHeaderElements } from "@/app/block/blockutil";
@@ -24,13 +24,14 @@ import { useWaveEnv } from "@/app/waveenv/waveenv";
 import { adaptFromReactOrNativeKeyEvent, checkKeyPressed } from "@/util/keyutil";
 import { fireAndForget, useAtomValueSafe } from "@/util/util";
 import { uiText } from "@/util/ui-language";
-import { WaveWebPartition } from "@/util/webpartition";
+import { browserPartition, type BrowserSettings } from "@/util/webpartition";
 import clsx from "clsx";
 import type { WebviewTag } from "electron";
 import { Atom, PrimitiveAtom, atom, useAtomValue, useSetAtom } from "jotai";
 import { createRef, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { v7 as uuidv7 } from "uuid";
+import { BrowserSettingsContent } from "./browsersettingscontent";
 import "./webview.scss";
 import type { WebViewEnv } from "./webviewenv";
 import { setWebviewGuestFocused } from "./webviewfocus";
@@ -65,6 +66,8 @@ export class WebViewModel implements ViewModel {
     viewName: Atom<string>;
     viewText: Atom<HeaderElem[]>;
     navigation: Atom<HeaderElem[]>;
+    browserSettingsOpen = atom(false);
+    guests = new Map<string, WebviewTag>();
     tabBarHost = atom(null) as PrimitiveAtom<HTMLDivElement | null>;
     setTabBarHost = (host: HTMLDivElement | null) => { globalStore.set(this.tabBarHost, host); };
     hideViewName: Atom<boolean>;
@@ -103,7 +106,7 @@ export class WebViewModel implements ViewModel {
         this.homepageUrl = atom((get) => {
             const defaultUrl = get(defaultUrlAtom);
             const pinnedUrl = get(this.blockAtom)?.meta?.pinnedurl;
-            return pinnedUrl ?? defaultUrl;
+            return this.viewType === "web" ? pinnedUrl?.trim() || defaultUrl?.trim() || "about:blank" : pinnedUrl ?? defaultUrl;
         });
         this.urlWrapperClassName = atom("");
         this.urlInputFocused = atom(false);
@@ -564,10 +567,12 @@ export class WebViewModel implements ViewModel {
     }
 
     clearHistory() {
-        try {
-            this.webviewRef.current?.clearHistory();
-        } catch (e) {
-            console.error("Failed to clear history", e);
+        for (const guest of this.guests.values()) {
+            try {
+                guest.clearHistory();
+            } catch (error) {
+                console.error("Failed to clear browser tab history", error);
+            }
         }
     }
 
@@ -712,7 +717,15 @@ export class WebViewModel implements ViewModel {
         ];
 
         const isNavHidden = globalStore.get(this.hideNav);
+        const devToolsGuest = globalStore.get(this.domReady) ? this.webviewRef.current : null;
         return [
+            ...(this.viewType === "web" ? [
+                {
+                    label: "CDP and Proxy Settings",
+                    click: () => globalStore.set(this.browserSettingsOpen, true),
+                },
+                { type: "separator" as const },
+            ] : []),
             {
                 label: "Copy URL to Clipboard",
                 click: () => this.copyUrlToClipboard(),
@@ -750,7 +763,8 @@ export class WebViewModel implements ViewModel {
                 submenu: zoomSubMenu,
             },
             {
-                label: this.webviewRef.current?.isDevToolsOpened() ? "Close DevTools" : "Open DevTools",
+                label: devToolsGuest?.isDevToolsOpened() ? "Close DevTools" : "Open DevTools",
+                enabled: devToolsGuest != null,
                 click: () => {
                     if (this.webviewRef.current) {
                         if (this.webviewRef.current.isDevToolsOpened()) {
@@ -768,10 +782,12 @@ export class WebViewModel implements ViewModel {
                 label: "Clear History",
                 click: () => this.clearHistory(),
             },
-            {
-                label: "Clear Cookies and Storage (All Web Widgets)",
-                click: () => fireAndForget(() => this.clearCookiesAndStorage()),
-            },
+            ...(this.viewType === "web" ? [
+                {
+                    label: "Clear Cookies and Storage",
+                    click: () => fireAndForget(() => this.clearCookiesAndStorage()),
+                },
+            ] : []),
         ];
     }
 }
@@ -884,11 +900,44 @@ function browserTabLabel(url: string) {
         const parsed = new URL(url);
         if (!parsed.hostname) return url;
         const path = parsed.pathname === "/" ? "" : parsed.pathname;
-        return parsed.hostname + path + parsed.search + parsed.hash;
+        return parsed.hostname + path;
     } catch {
         return url || "New tab";
     }
 }
+
+type BrowserGuestProps = React.ComponentPropsWithoutRef<"webview"> & {
+    tabKey: string;
+    trackTitle: boolean;
+    register: (key: string, guest: WebviewTag | null) => void;
+    updateTitle: (key: string, title: string) => void;
+};
+
+const BrowserGuest = memo(({ tabKey, trackTitle, register, updateTitle, ...props }: BrowserGuestProps) => {
+    const attach = useCallback((guest: WebviewTag | null) => {
+        if (!guest) return;
+        register(tabKey, guest);
+        const onTitle = (event: Electron.PageTitleUpdatedEvent) =>
+            updateTitle(tabKey, event.explicitSet ? event.title.trim() : "");
+        const onNavigate = (event: Electron.DidStartNavigationEvent) => {
+            if (event.isMainFrame && !event.isInPlace) updateTitle(tabKey, "");
+        };
+        if (trackTitle) {
+            guest.addEventListener("page-title-updated", onTitle);
+            guest.addEventListener("did-start-navigation", onNavigate);
+        }
+        return () => {
+            if (trackTitle) {
+                guest.removeEventListener("page-title-updated", onTitle);
+                guest.removeEventListener("did-start-navigation", onNavigate);
+                updateTitle(tabKey, "");
+            }
+            register(tabKey, null);
+        };
+    }, [register, tabKey, trackTitle, updateTitle]);
+    return <webview {...props} ref={attach} />;
+});
+BrowserGuest.displayName = "BrowserGuest";
 
 const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps) => {
     const env = useWaveEnv<WebViewEnv>();
@@ -902,12 +951,24 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     const isBrowser = model.viewType === "web" && !initialSrc;
     const meta = blockData?.meta as Record<string, unknown> | undefined;
     const tabs = getBrowserTabs(meta, metaUrl, isBrowser);
-    const currentUrl = useAtomValue(model.url);
     const navigation = useAtomValue(model.navigation);
     const tabBarHost = useAtomValue(model.tabBarHost);
     const activeKey = tabs.find(({ key }) => key === meta?.["web:active-tab"])?.key ?? tabs[0].key;
-    const guests = useRef(new Map<string, WebviewTag>());
     const initialUrls = useRef(new Map<string, string>());
+    const [pageTitles, setPageTitles] = useState<Record<string, string>>({});
+    const registerGuest = useCallback((key: string, guest: WebviewTag | null) => {
+        if (guest) model.guests.set(key, guest);
+        else model.guests.delete(key);
+    }, [model]);
+    const updatePageTitle = useCallback((key: string, title: string) => {
+        setPageTitles((previous) => {
+            if ((previous[key] ?? "") === title) return previous;
+            if (title) return { ...previous, [key]: title };
+            const next = { ...previous };
+            delete next[key];
+            return next;
+        });
+    }, []);
     const focusNewTab = useRef<string | null>(null);
     const domReady = useAtomValue(model.domReady);
     useEffect(() => {
@@ -938,7 +999,40 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     const zoomFactor = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:zoom")) ?? null;
     const partitionOverride = useAtomValueSafe(model.partitionOverride);
     const metaPartition = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:partition"));
-    const webPartition = model.viewType === "web" ? WaveWebPartition : partitionOverride || metaPartition || undefined;
+    const webPartition = isBrowser ? browserPartition(model.tabModel.tabId) : partitionOverride || metaPartition || undefined;
+    const settingsOpen = useAtomValue(model.browserSettingsOpen);
+    const workspaceId = useAtomValue(env.atoms.workspaceId);
+    const waveTab = useAtomValue(model.tabModel.tabAtom);
+    const workspacePrefix = (workspaceId ?? model.tabModel.tabId).slice(0, 8);
+    const sessionName = `${workspacePrefix}_${waveTab?.name || model.tabModel.tabId}`.replace(/[^\p{L}\p{N}._+-]/gu, "_");
+    const [profileState, setProfileState] = useState<{ ready: boolean; error?: string }>({ ready: false });
+    const prepare = useCallback(async () => {
+        try {
+            const error = await env.electron.prepareBrowserSession(model.blockId);
+            setProfileState({ ready: true, error });
+            return error == null;
+        } catch (error) {
+            console.error("Could not prepare the browser session", error);
+            setProfileState((state) => ({ ...state, error: "Could not prepare the browser session." }));
+            return false;
+        }
+    }, [env.electron, model.blockId]);
+
+    const canPrepareBrowser = isBrowser && blockData != null;
+    useEffect(() => {
+        if (canPrepareBrowser) void prepare();
+    }, [canPrepareBrowser, prepare]);
+
+    async function saveBrowserSetting(key: keyof BrowserSettings, value: BrowserSettings[keyof BrowserSettings] | null) {
+        try {
+            await env.rpc.SetMetaCommand(TabRpcClient, { oref: makeORef("tab", model.tabModel.tabId), meta: { [key]: value } });
+            return await prepare();
+        } catch (error) {
+            console.error("Could not save browser settings", error);
+            setProfileState((state) => ({ ...state, error: "Could not save browser settings." }));
+            return false;
+        }
+    }
     const userAgentType = useAtomValue(model.userAgentType) || "default";
 
     // Determine user agent string based on type
@@ -1043,7 +1137,7 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     }
 
     useLayoutEffect(() => {
-        const guest = guests.current.get(activeKey);
+        const guest = model.guests.get(activeKey);
         model.webviewRef.current = guest ?? null;
         let url = "";
         try {
@@ -1055,7 +1149,7 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         globalStore.set(model.url, url || tabs.find(({ key }) => key === activeKey)?.url);
         model.setIsLoading(false);
         model.setRefreshIcon("rotate-right");
-    }, [model, activeKey]);
+    }, [model, activeKey, profileState.ready]);
 
     useLayoutEffect(() => {
         return () => {
@@ -1202,17 +1296,17 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
             webview.removeEventListener("media-paused", handleMediaPaused);
             webview.removeEventListener("found-in-page", onFoundInPage);
         };
-    }, [model, activeKey, onFailLoad, onFoundInPage, clearLoadError]);
+    }, [model, activeKey, onFailLoad, onFoundInPage, clearLoadError, profileState.ready]);
 
     const tabBar = (
         <div className="wave-browser-tabs">
             <div role="tablist" aria-label={t("Browser tabs")} className="wave-browser-tab-list">
                 {tabs.map(({ key, url }) => (
                     <div key={key} className={clsx("wave-browser-tab", key === activeKey && "is-active")}>
-                        <button type="button" role="tab" aria-selected={key === activeKey} title={url}
+                        <button type="button" role="tab" aria-selected={key === activeKey} title={pageTitles[key] ? `${pageTitles[key]}\n${url}` : url}
                             className="wave-browser-tab-label" onClick={() => chooseTab(key)}>
                             <i className="fa-solid fa-globe" aria-hidden="true" />
-                            <span>{t(browserTabLabel(key === activeKey ? currentUrl || url : url))}</span>
+                            <span>{pageTitles[key] || t(browserTabLabel(url))}</span>
                         </button>
                         <button type="button" aria-label={t("Close browser tab")} title={t("Close browser tab")} className="px-1" onClick={() => closeTab(key)}>×</button>
                     </div>
@@ -1243,18 +1337,36 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
                     </div>
                 )}
                 <div className="relative min-h-0 flex-1">
-                    {tabs.map(({ key, url }) => {
+                    {isBrowser && settingsOpen && (
+                        <div className="absolute inset-0 z-10 bg-background">
+                            <BrowserSettingsContent
+                                settings={waveTab?.meta as BrowserSettings}
+                                t={t}
+                                sessionName={sessionName}
+                                error={profileState.error}
+                                onClose={() => globalStore.set(model.browserSettingsOpen, false)}
+                                save={saveBrowserSetting}
+                            />
+                        </div>
+                    )}
+                    {isBrowser && profileState.error && !settingsOpen && (
+                        <div role="alert" className="flex items-center gap-2 border-b border-border px-2 py-1 text-xs">
+                            {t(profileState.error)}
+                            <button type="button" onClick={() => void prepare()}>{t("Retry")}</button>
+                        </div>
+                    )}
+                    {(!isBrowser || profileState.ready) && tabs.map(({ key, url }) => {
                         if (key !== activeKey && !initialUrls.current.has(key)) return null;
                         if (!initialUrls.current.has(key)) initialUrls.current.set(key, initialSrc || model.ensureUrlScheme(url));
                         return (
-                            <webview
+                            <BrowserGuest
                                 key={key}
+                                tabKey={key}
+                                trackTitle={isBrowser}
+                                register={registerGuest}
+                                updateTitle={updatePageTitle}
                                 className="webview"
-                                style={{ display: key === activeKey ? undefined : "none" }}
-                                ref={(guest: WebviewTag | null) => {
-                                    if (guest) guests.current.set(key, guest);
-                                    else guests.current.delete(key);
-                                }}
+                                style={{ display: key === activeKey && !settingsOpen ? undefined : "none" }}
                                 src={initialUrls.current.get(key)}
                                 data-blockid={key === activeKey ? model.blockId : undefined}
                                 data-browser-block={isBrowser ? model.blockId : undefined}

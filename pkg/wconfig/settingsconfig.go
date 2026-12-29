@@ -3,7 +3,7 @@
 
 // [INPUT]: 读取 Wave 配置和内置默认值。
 // [OUTPUT]: 提供设置类型、合并及持久化。
-// [POS]: 声明 Browser 网络设置与 HTTP 头。
+// [POS]: 声明应用级设置与合并规则。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 package wconfig
@@ -124,18 +124,10 @@ type SettingsType struct {
 	EditorFontSize            float64 `json:"editor:fontsize,omitempty"`
 	EditorInlineDiff          bool    `json:"editor:inlinediff,omitempty"`
 
-	WebClear               bool              `json:"web:*,omitempty"`
-	WebOpenLinksInternally bool              `json:"web:openlinksinternally,omitempty"`
-	WebDefaultUrl          string            `json:"web:defaulturl,omitempty"`
-	WebDefaultSearch       string            `json:"web:defaultsearch,omitempty"`
-	WebProxyMode           string            `json:"web:proxymode,omitempty"`
-	WebProxyServer         string            `json:"web:proxyserver,omitempty"`
-	WebRequestHeaders      map[string]string `json:"web:requestheaders,omitempty"`
-	WebResponseHeaders     map[string]string `json:"web:responseheaders,omitempty"`
-	WebProxyBypass         string            `json:"web:proxybypass,omitempty"`
-	WebProxyPacUrl         string            `json:"web:proxypacurl,omitempty"`
-	WebCdpEnabled          bool              `json:"web:cdpenabled,omitempty"`
-	WebCdpPort             *int64            `json:"web:cdpport,omitempty" jsonschema:"minimum=1024,maximum=65535"`
+	WebClear               bool   `json:"web:*,omitempty"`
+	WebOpenLinksInternally bool   `json:"web:openlinksinternally,omitempty"`
+	WebDefaultUrl          string `json:"web:defaulturl,omitempty"`
+	WebDefaultSearch       string `json:"web:defaultsearch,omitempty"`
 
 	AutoUpdateClear         bool    `json:"autoupdate:*,omitempty"`
 	AutoUpdateEnabled       bool    `json:"autoupdate:enabled,omitempty"`

@@ -1,15 +1,14 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// [INPUT]: 读取 Wave 浏览器代理和 CDP 设置。
+// [INPUT]: 读取当前 Wave 标签页的浏览器设置。
 // [OUTPUT]: 编辑代理、CDP 与 HTTP 头覆盖规则。
-// [POS]: Wave Config 的 Browser 页面。
+// [POS]: 在浏览器区块内打开，保存后更新所属会话。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
-import type { WaveConfigViewModel } from "@/app/view/waveconfig/waveconfig-model";
-import { uiText, type UiText } from "@/util/ui-language";
+import { type UiText } from "@/util/ui-language";
 import { cn, fireAndForget } from "@/util/util";
-import { useAtomValue } from "jotai";
+import type { BrowserSettings } from "@/util/webpartition";
 import { memo, useState } from "react";
 
 const ProxyModes = [
@@ -93,27 +92,31 @@ function HeaderEditor({ title, headers, save, t }: {
 }
 
 interface BrowserSettingsContentProps {
-    model: WaveConfigViewModel;
+    settings: BrowserSettings;
+    t: UiText;
+    sessionName: string;
+    error: string;
+    onClose: () => void;
+    save: (key: keyof BrowserSettings, value: BrowserSettings[keyof BrowserSettings] | null) => Promise<boolean>;
 }
 
-export const BrowserSettingsContent = memo(({ model }: BrowserSettingsContentProps) => {
-    const fullConfig = useAtomValue(model.env.atoms.fullConfigAtom);
-    const settings = fullConfig?.settings;
-    const t = uiText(settings?.["app:uilanguage"]);
+export const BrowserSettingsContent = memo(({ settings, t, sessionName, error, onClose, save }: BrowserSettingsContentProps) => {
     const proxyMode = settings?.["web:proxymode"] || "system";
     const cdpEnabled = settings?.["web:cdpenabled"] ?? false;
     const cdpPort = settings?.["web:cdpport"] ?? 9222;
     const [cdpPortError, setCdpPortError] = useState("");
 
-    const saveValue = (key: string, value: unknown) => {
-        fireAndForget(async () => { await model.saveBaseConfigValue(key, value); });
+    const saveValue = (key: keyof BrowserSettings, value: BrowserSettings[keyof BrowserSettings] | null) => {
+        fireAndForget(async () => { await save(key, value); });
     };
 
     return (
-        <div className="flex flex-col h-full overflow-y-auto gap-8 p-6 max-w-2xl [&>*]:shrink-0">
-            <div className="text-sm text-muted-foreground">
-                {t("Changes apply to all Web blocks as soon as they are saved. Changing the CDP port disconnects attached clients.")}
+        <div className="flex h-full flex-col gap-8 overflow-y-auto p-4 [&>*]:shrink-0">
+            <div className="flex items-center justify-between gap-3">
+                <h2 className="text-xl font-semibold">{t("Browser Settings")}</h2>
+                <button type="button" onClick={onClose}>{t("Close")}</button>
             </div>
+            {error && <p role="alert" className="text-sm text-red-400">{t(error)}</p>}
 
             <section className="flex flex-col gap-3">
                 <h2 className="text-lg font-semibold">{t("CDP Debugging")}</h2>
@@ -148,7 +151,7 @@ export const BrowserSettingsContent = memo(({ model }: BrowserSettingsContentPro
                 )}
                 {cdpEnabled && (
                     <code className="select-all break-all text-xs text-secondary">
-                        playwright-cli -s=wave attach --cdp=http://127.0.0.1:{cdpPort}
+                        playwright-cli -s={sessionName} attach --cdp=http://127.0.0.1:{cdpPort}
                     </code>
                 )}
             </section>
@@ -207,9 +210,9 @@ export const BrowserSettingsContent = memo(({ model }: BrowserSettingsContentPro
                 )}
             </section>
             <HeaderEditor t={t} title={t("Request headers")} headers={settings?.["web:requestheaders"]}
-                save={values => model.saveBaseConfigValue("web:requestheaders", values)} />
+                save={values => save("web:requestheaders", values)} />
             <HeaderEditor t={t} title={t("Response headers")} headers={settings?.["web:responseheaders"]}
-                save={values => model.saveBaseConfigValue("web:responseheaders", values)} />
+                save={values => save("web:responseheaders", values)} />
         </div>
     );
 });

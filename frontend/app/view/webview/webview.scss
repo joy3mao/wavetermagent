@@ -75,7 +75,7 @@
 }
 
 .wave-browser-tab-label {
-    max-width: 14rem;
+    max-width: calc(14rem / 3);
     gap: 6px;
     padding: 2px;
 

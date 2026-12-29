@@ -3,7 +3,7 @@
 //
 // [INPUT]: 读取区块定义与标签页布局状态。
 // [OUTPUT]: 提供初始布局、新标签页布局和布局操作队列。
-// [POS]: 把布局转换为区块和待执行的布局操作。
+// [POS]: 把布局转换为区块和待执行的布局操作。首个浏览器由用户主页配置决定起始页面。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 package wcore
@@ -51,7 +51,6 @@ func GetStarterLayout() PortableLayout {
 		{IndexArr: []int{1, 1}, BlockDef: &waveobj.BlockDef{
 			Meta: waveobj.MetaMapType{
 				waveobj.MetaKey_View: "web",
-				waveobj.MetaKey_Url:  "https://github.com/wavetermdev/waveterm",
 			},
 		}},
 		{IndexArr: []int{1, 2}, BlockDef: &waveobj.BlockDef{

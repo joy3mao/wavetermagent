@@ -6,7 +6,7 @@
 // [POS]: 将网页导航交给当前标签页的浏览器。为延迟导航和表单保留原生窗口。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
-import { getWaveWebSession } from "./webproxy";
+import { browserSessionOwner } from "./browser-settings";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { adaptFromElectronKeyEvent, checkKeyPressed } from "@/util/keyutil";
 import { CHORD_TIMEOUT } from "@/util/sharedconst";
@@ -334,7 +334,7 @@ export async function getOrCreateWebViewForTab(waveWindowId: string, tabId: stri
             if (wc == null || wc.isDestroyed() || tabView.webContents == null || tabView.webContents.isDestroyed()) {
                 return { action: "deny" };
             }
-            if (wc.session === getWaveWebSession() && /^https?:/.test(wc.getURL()) &&
+            if (browserSessionOwner(wc.session) === tabId && /^https?:/.test(wc.getURL()) &&
                 (details.url === "about:blank" || (details.postBody && /^https?:/.test(details.url)))) {
                 return {
                     action: "allow",

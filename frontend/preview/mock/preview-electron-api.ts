@@ -49,6 +49,7 @@ const previewElectronApi: ElectronApi = {
     openNativePath: (_filePath: string) => {},
     captureScreenshot: (_rect: Electron.Rectangle) => Promise.resolve(""),
     setKeyboardChordMode: () => {},
+    prepareBrowserSession: (_blockId: string) => Promise.resolve(undefined),
     clearWebviewStorage: (_webContentsId: number) => Promise.resolve(),
     setWaveAIOpen: (_isOpen: boolean) => {},
     closeBuilderWindow: () => {},

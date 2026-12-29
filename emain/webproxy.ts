@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // [INPUT]: 读取 Browser 代理设置及专用 Electron 会话。
-// [OUTPUT]: 在 Web 导航前应用共享代理。
+// [OUTPUT]: 将浏览器自身的代理设置转换为 Electron 配置。
 // [POS]: 代理设置只作用于内置 Web 会话。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
-import * as electron from "electron";
+import type { BrowserSettings } from "@/util/webpartition";
 import fs from "fs";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
-import { WaveWebPartition } from "../frontend/util/webpartition";
 
 const ProxyModeDirect = "direct";
 const ProxyModeFixed = "fixed";
@@ -36,7 +35,7 @@ export function getPacScript(value: string): string {
     return PacDataUrlPrefix + script.toString("base64");
 }
 
-export function getWebProxyConfig(settings?: SettingsType): Electron.ProxyConfig {
+export function getWebProxyConfig(settings?: BrowserSettings): Electron.ProxyConfig {
     const mode = settings?.["web:proxymode"];
     if (mode == ProxyModeDirect) {
         return { mode: "direct" };
@@ -56,8 +55,4 @@ export function getWebProxyConfig(settings?: SettingsType): Electron.ProxyConfig
         }
     }
     return { mode: "system" };
-}
-
-export function getWaveWebSession(): Electron.Session {
-    return electron.session.fromPartition(WaveWebPartition);
 }

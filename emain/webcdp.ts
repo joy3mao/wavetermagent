@@ -278,7 +278,7 @@ class WebCdpConnection {
     }
 }
 
-export async function startWebCdpBridge(port: number, webSession: Electron.Session): Promise<() => Promise<void>> {
+export async function startWebCdpBridge(port: number, webSession: Electron.Session, tabId: string): Promise<() => Promise<void>> {
     const browserPath = `/devtools/browser/${randomUUID()}`;
     const bridgeHost = `${Loopback}:${port}`;
     const chromeVersion = `Chrome/${process.versions.chrome}`;
@@ -321,7 +321,7 @@ export async function startWebCdpBridge(port: number, webSession: Electron.Sessi
     });
     sockets.on("connection", (socket) => {
         const connection = new WebCdpConnection(socket, targets, version, async (url) => {
-            const contents = await createCdpTab(url, webSession);
+            const contents = await createCdpTab(url, webSession, tabId);
             const id = contents.getOrCreateDevToolsTargetId();
             const target = targets.get(id);
             if (!target) throw new Error("Wave did not register the new browser target.");

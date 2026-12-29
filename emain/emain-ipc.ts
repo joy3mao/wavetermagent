@@ -6,6 +6,7 @@
 // [POS]: 将网页菜单的图片保存请求交给所属窗口和会话。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
+import { browserSessionOwner, prepareBrowserSession } from "./browser-settings";
 import { appMenuText } from "./emain-menu";
 import { attachWebContextMenu } from "./web-context-menu";
 import * as electron from "electron";
@@ -374,17 +375,18 @@ export function initIpcHandlers() {
         });
     });
 
+    electron.ipcMain.handle("prepare-browser-session", (event, blockId: string) => {
+        const tab = getWaveTabViewByWebContentsId(event.sender.id);
+        return prepareBrowserSession(tab?.waveTabId, blockId);
+    });
+
     electron.ipcMain.handle("clear-webview-storage", async (event, webContentsId: number) => {
-        try {
-            const wc = electron.webContents.fromId(webContentsId);
-            if (wc && wc.session) {
-                await wc.session.clearStorageData();
-                console.log("Cleared cookies and storage for webContentsId:", webContentsId);
-            }
-        } catch (e) {
-            console.error("Failed to clear cookies and storage:", e);
-            throw e;
+        const contents = electron.webContents.fromId(webContentsId);
+        const tab = getWaveTabViewByWebContentsId(event.sender.id);
+        if (contents?.hostWebContents !== event.sender || !tab || browserSessionOwner(contents.session) !== tab.waveTabId) {
+            throw new Error("The browser does not belong to this Wave tab.");
         }
+        await contents.session.clearData();
     });
 
     electron.ipcMain.on("open-native-path", (event, filePath: string) => {

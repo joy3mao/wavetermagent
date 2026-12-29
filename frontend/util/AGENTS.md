@@ -18,7 +18,7 @@
 - `sharedconst.ts` 提供共享常量。
 - `util.ts` 提供跨界面的通用函数。
 - `waveutil.ts` 提供 Wave 文件、路径与界面工具。
-- `webpartition.ts` 统一 Web 区块与主进程的持久会话名称。
+- `webpartition.ts` 按 Wave 标签页 ID 生成持久浏览器会话和目录名。
 - `wsutil.ts` 封装 WebSocket 通信。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

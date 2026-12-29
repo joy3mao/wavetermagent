@@ -313,7 +313,7 @@ func appendBrowserTab(ctx context.Context, tabID, url, requestedKey string) (*wa
 func (ws *WshServer) CreateBlockCommand(ctx context.Context, data wshrpc.CommandCreateBlockData) (*waveobj.ORef, error) {
 	ctx = waveobj.ContextWithUpdates(ctx)
 	tabId := data.TabId
-	if data.TargetBlockId == "" && !data.Ephemeral && data.BlockDef != nil &&
+	if !data.Ephemeral && data.BlockDef != nil &&
 		data.BlockDef.Meta.GetString(waveobj.MetaKey_View, "") == "web" {
 		browserOpenLock.Lock()
 		defer browserOpenLock.Unlock()

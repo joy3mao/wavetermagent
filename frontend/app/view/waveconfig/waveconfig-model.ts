@@ -12,7 +12,6 @@ import type { TabModel } from "@/app/store/tab-model";
 import { makeORef } from "@/app/store/wos";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { AgentsVisualContent } from "@/app/view/waveconfig/agentsvisual";
-import { BrowserSettingsContent } from "@/app/view/waveconfig/browsersettingscontent";
 import { SecretsContent } from "@/app/view/waveconfig/secretscontent";
 import { WaveConfigView } from "@/app/view/waveconfig/waveconfig";
 import type { WaveConfigEnv } from "@/app/view/waveconfig/waveconfigenv";
@@ -95,14 +94,6 @@ function makeConfigFiles(isWindows: boolean): ConfigFile[] {
             language: "json",
             docsUrl: "https://docs.waveterm.dev/tab-backgrounds",
             hasJsonView: true,
-        },
-        {
-            name: "Browser",
-            path: "browser",
-            description: "CDP debugging and proxy",
-            docsUrl: "https://docs.waveterm.dev/config",
-            hasJsonView: false,
-            visualComponent: BrowserSettingsContent,
         },
         {
             name: "Secrets",
