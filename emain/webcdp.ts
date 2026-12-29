@@ -3,7 +3,7 @@
 
 // [INPUT]: 接收本机 CDP 命令并使用专用 Web 会话的 WebContents。
 // [OUTPUT]: 提供本机 CDP 浏览器与网页连接及 HTTP 目标列表。
-// [POS]: 通过 Electron Debugger 转发网页命令。Cookie 命令使用网页的存储分区。
+// [POS]: 按网页转发 CDP 命令。键盘、IME 与点击先取得目标 WebView 焦点。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { app, webContents } from "electron";
@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 
-import { activateCdpTab, closeCdpTab, createCdpTab, getCdpWindow } from "./webcdp-tabs";
+import { activateCdpTab, closeCdpTab, createCdpTab, getCdpWindow, withCdpTabFocus } from "./webcdp-tabs";
 
 const Loopback = "127.0.0.1";
 const ContextId = "wave-web";
@@ -53,6 +53,22 @@ async function sendBrowserCommand(target: Target, method: string, params: Params
     } finally {
         target.pendingCommands--;
         releaseDebugger(target);
+    }
+}
+
+function needsPageFocus(method: string, params: Params) {
+    switch (method) {
+        case "Input.dispatchKeyEvent":
+        case "Input.insertText":
+        case "Input.imeSetComposition":
+        case "Input.synthesizeTapGesture":
+            return true;
+        case "Input.dispatchMouseEvent":
+            return params.type === "mousePressed";
+        case "Input.dispatchTouchEvent":
+            return params.type === "touchStart";
+        default:
+            return false;
     }
 }
 
@@ -239,7 +255,9 @@ class WebCdpConnection {
             }
             if (params.browserContextId != null)
                 throw new Error("Explicit browser context selection is not supported.");
-            return attachment.target.contents.debugger.sendCommand(cookieCommands.get(method) ?? method, params, attachment.nativeId);
+            const contents = attachment.target.contents;
+            const send = () => contents.debugger.sendCommand(cookieCommands.get(method) ?? method, params, attachment.nativeId);
+            return needsPageFocus(method, params) ? withCdpTabFocus(contents, send) : send();
         }
 
         switch (method) {

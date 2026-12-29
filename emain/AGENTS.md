@@ -30,7 +30,7 @@ web-context-menu.ts：根据网页命中信息和编辑权限生成原生菜单�
 web-context-menu.test.ts：验证选区复制、编辑权限、图片链接、元素定位及关闭后的回调。
 web-prompt.ts：在所属 Wave 窗口打开隔离的网页输入框。取消或离开网页时返回空值。
 webcdp.ts：提供所属浏览器的目标列表、网页连接和浏览器连接。Cookie 命令使用网页的存储分区。
-webcdp-tabs.ts：将标签操作映射到浏览器区块。返回网页所属窗口的尺寸。
+webcdp-tabs.ts：将标签操作映射到浏览器区块。按窗口串行切换网页焦点和发送输入。
 webproxy.ts：将代理设置转换为专用 Web 会话的代理配置。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

@@ -2,28 +2,38 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // [INPUT]: 接收 CDP 标签操作及专用会话的 WebContents。
-// [OUTPUT]: 提供浏览器标签操作及所属窗口的尺寸。
-// [POS]: 用实际挂载的 WebView 对应 CDP 目标。只操作内置浏览器。
+// [OUTPUT]: 提供浏览器标签操作、输入焦点和所属窗口尺寸。
+// [POS]: 用实际挂载的 WebView 对应 CDP 目标。按窗口串行执行需要网页焦点的 CDP 命令。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { RpcApi } from "@/app/store/wshclientapi";
-import { webContents } from "electron";
+import { type BaseWindow, webContents } from "electron";
 import { setTimeout } from "node:timers/promises";
 import { v7 as uuidv7 } from "uuid";
 import { getWaveTabView, getWaveTabViewByWebContentsId } from "./emain-tabview";
 import { getWaveWindowByWebContentsId } from "./emain-window";
 import { ElectronWshClient } from "./emain-wsh";
 
-type BrowserTab = { blockId: string; key: string };
+type BrowserTab = { blockId: string; key: string; active: boolean; focused: boolean };
+const inputQueues = new WeakMap<BaseWindow, Promise<unknown>>();
 
-async function findBrowserTab(contents: Electron.WebContents): Promise<BrowserTab> {
+async function findBrowserTab(contents: Electron.WebContents, focus = false): Promise<BrowserTab> {
     const host = contents.hostWebContents;
     if (!host || host.isDestroyed()) throw new Error("The Wave tab is closed.");
     const tab = await host.executeJavaScript(`(() => {
         for (const guest of document.querySelectorAll("webview[data-browser-tab]")) {
             try {
-                if (guest.getWebContentsId() === ${contents.id})
-                    return { blockId: guest.dataset.browserBlock, key: guest.dataset.browserTab };
+                if (guest.getWebContentsId() !== ${contents.id}) continue;
+                const active = !!guest.dataset.blockid;
+                if (${focus} && active && guest.getClientRects().length > 0 && document.activeElement !== guest) {
+                    guest.focus({ preventScroll: true });
+                }
+                return {
+                    blockId: guest.dataset.browserBlock,
+                    key: guest.dataset.browserTab,
+                    active,
+                    focused: active && guest.getClientRects().length > 0 && document.activeElement === guest,
+                };
             } catch {}
         }
         return null;
@@ -54,13 +64,52 @@ export async function createCdpTab(url: string, session: Electron.Session, tabId
     throw new Error("Wave did not mount the new browser tab.");
 }
 
-export async function activateCdpTab(contents: Electron.WebContents) {
-    const { blockId, key } = await findBrowserTab(contents);
+function requireTabOwner(contents: Electron.WebContents) {
     const host = contents.hostWebContents;
-    const win = getWaveWindowByWebContentsId(host.id);
-    const view = getWaveTabViewByWebContentsId(host.id);
-    if (win && view && win.activeTabView !== view) await win.setActiveTab(view.waveTabId, true);
-    await RpcApi.SetMetaCommand(ElectronWshClient, { oref: "block:" + blockId, meta: { "web:active-tab": key } as MetaType });
+    const win = host && getWaveWindowByWebContentsId(host.id);
+    const view = host && getWaveTabViewByWebContentsId(host.id);
+    if (!win || win.isDestroyed() || !view) throw new Error("The Wave tab is closed.");
+    return { win, view };
+}
+
+export async function withCdpTabFocus<T>(contents: Electron.WebContents, run: () => Promise<T>): Promise<T> {
+    const { win, view } = requireTabOwner(contents);
+    const previous = inputQueues.get(win);
+    const input = (previous ?? Promise.resolve()).catch(() => {}).then(async () => {
+        if (win.isDestroyed() || contents.isDestroyed()) throw new Error("The Wave tab is closed.");
+        if (win.activeTabView !== view) await win.setActiveTab(view.waveTabId, true);
+        const runOnPage = () => {
+            contents.focus();
+            return run();
+        };
+        const tab = await findBrowserTab(contents, win.activeTabView === view);
+        if (tab.focused && win.activeTabView === view && !contents.isDestroyed()) return runOnPage();
+        if (!tab.active) {
+            await RpcApi.SetMetaCommand(ElectronWshClient, {
+                oref: "block:" + tab.blockId,
+                meta: { "web:active-tab": tab.key } as MetaType,
+            });
+        }
+        // 等待 Wave 显示目标网页，再把焦点交给承载它的 WebView。
+        for (let attempt = 0; attempt < 40 && !win.isDestroyed() && !contents.isDestroyed(); attempt++) {
+            if (win.activeTabView === view && (await findBrowserTab(contents, true)).focused &&
+                win.activeTabView === view && !contents.isDestroyed()) {
+                return runOnPage();
+            }
+            await setTimeout(25);
+        }
+        throw new Error("The browser page could not receive focus. Bring the page into view before sending input.");
+    });
+    inputQueues.set(win, input);
+    try {
+        return await input;
+    } finally {
+        if (inputQueues.get(win) === input) inputQueues.delete(win);
+    }
+}
+
+export function activateCdpTab(contents: Electron.WebContents) {
+    return withCdpTabFocus(contents, async () => {});
 }
 
 export async function closeCdpTab(contents: Electron.WebContents) {
