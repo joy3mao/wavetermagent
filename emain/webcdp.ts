@@ -3,7 +3,7 @@
 
 // [INPUT]: 接收本机 CDP 命令并使用专用 Web 会话的 WebContents。
 // [OUTPUT]: 提供本机 CDP 浏览器与网页连接及 HTTP 目标列表。
-// [POS]: 按网页转发 CDP 命令。刷新只重载目标 WebView。键盘、IME 与点击先取得网页焦点。
+// [POS]: 按网页转发 CDP 命令。刷新只重载目标 WebView。输入经窗口队列转发。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { app, webContents } from "electron";
@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 
-import { activateCdpTab, closeCdpTab, createCdpTab, getCdpWindow, withCdpTabFocus } from "./webcdp-tabs";
+import { activateCdpTab, closeCdpTab, createCdpTab, dispatchCdpInput, getCdpWindow } from "./webcdp-tabs";
 
 const Loopback = "127.0.0.1";
 const ContextId = "wave-web";
@@ -274,7 +274,8 @@ class WebCdpConnection {
                 throw new Error("Explicit browser context selection is not supported.");
             const contents = attachment.target.contents;
             const send = () => contents.debugger.sendCommand(cookieCommands.get(method) ?? method, params, attachment.nativeId);
-            return needsPageFocus(method, params) ? withCdpTabFocus(contents, send) : send();
+            // 鼠标松开也要排队，否则会越过正在等待焦点的按下事件。
+            return method.startsWith("Input.") ? dispatchCdpInput(contents, needsPageFocus(method, params), send) : send();
         }
 
         switch (method) {

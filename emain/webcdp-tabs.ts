@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // [INPUT]: 接收 CDP 标签操作及专用会话的 WebContents。
-// [OUTPUT]: 提供浏览器标签操作、输入焦点和所属窗口尺寸。
-// [POS]: 用实际挂载的 WebView 对应 CDP 目标。按窗口串行执行需要网页焦点的 CDP 命令。
+// [OUTPUT]: 提供浏览器标签操作、输入排序和所属窗口尺寸。
+// [POS]: 按窗口串行转发 CDP 输入。按需将焦点交给实际挂载的 WebView。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -86,11 +86,12 @@ function requireTabOwner(contents: Electron.WebContents) {
     return { win, view };
 }
 
-export async function withCdpTabFocus<T>(contents: Electron.WebContents, run: () => Promise<T>): Promise<T> {
+export async function dispatchCdpInput<T>(contents: Electron.WebContents, focusPage: boolean, run: () => Promise<T>): Promise<T> {
     const { win, view } = requireTabOwner(contents);
     const previous = inputQueues.get(win);
     const input = (previous ?? Promise.resolve()).catch(() => {}).then(async () => {
         if (win.isDestroyed() || contents.isDestroyed()) throw new Error("The Wave tab is closed.");
+        if (!focusPage) return run();
         const switchedWaveTab = win.activeTabView !== view;
         if (switchedWaveTab) await win.setActiveTab(view.waveTabId, true);
         const resetFocus = switchedWaveTab || lastFocusedGuests.get(win) !== contents.id;
@@ -125,7 +126,7 @@ export async function withCdpTabFocus<T>(contents: Electron.WebContents, run: ()
 }
 
 export function activateCdpTab(contents: Electron.WebContents) {
-    return withCdpTabFocus(contents, async () => {});
+    return dispatchCdpInput(contents, true, async () => {});
 }
 
 export async function closeCdpTab(contents: Electron.WebContents) {
