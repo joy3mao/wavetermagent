@@ -4,8 +4,9 @@
 
 - `agentsvisual.tsx` 编辑 Agent 定义。
 - `agentsvisual.test.ts` 验证 Agent 设置表单。
+- `browserdefaults.tsx` 编辑全局主页、搜索模板、链接打开方式和首个标签页的 CDP 与代理。复用紧凑浏览器表单。
 - `secretscontent.tsx` 显示 Secrets 列表和表单。加载失败时提供重试。
-- `waveconfig-model.ts` 通过后端 RPC 加载和保存配置。浏览器设置在浏览器区块中打开。已移除页面的旧入口回退到常规。
+- `waveconfig-model.ts` 通过后端 RPC 加载和保存配置。浏览器页保存全局默认配置到 settings.json。
 - `waveconfig.tsx` 显示配置导航、编辑器和通用错误。
 - `waveconfigenv.ts` 声明配置视图使用的环境接口。
 

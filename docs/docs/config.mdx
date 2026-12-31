@@ -218,9 +218,17 @@ To avoid putting secrets directly in config files, Wave supports environment var
 
 Web blocks automatically fit pages with horizontal overflow to the block width. In the Web block settings menu, **Set Zoom Factor** lets you choose a fixed percentage or return to **Fit to Width**.
 
-## Browser CDP Debugging
+## Browser Settings
+
+Use **Settings → Browser** to edit the default homepage, the search URL template, and whether Wave opens links in its built-in browser. Clear the homepage for a blank page, or clear the search URL to restore the built-in search. Custom search URLs must include `{query}`.
+
+In the built-in browser, **Open DevTools** in the gear menu and **Inspect Element** in the page context menu open Chromium DevTools below the active page. Each browser tab keeps its own DevTools session while open.
+
+### CDP Debugging
 
 Open a Browser block and choose **gear menu → CDP and Proxy Settings**. Each Wave tab has its own browser, proxy, headers, cookies and site storage. Enable CDP on the current browser and choose a free port between 1024 and 65535. The endpoint listens on loopback and lists pages in that browser. Saving a new port disconnects existing clients.
+
+Set global CDP and proxy defaults in **Settings → Browser**. Wave copies them when it creates the first tab of an empty workspace, including the first tab created on launch when no tabs remain. Additional Wave tabs start with CDP off and the system proxy. Restored tabs retain their own settings. Each running CDP browser needs a distinct port.
 
 Copy the command from Browser Settings. The session name uses the first eight characters of the workspace ID, an underscore, and the Wave tab name.
 

@@ -71,6 +71,12 @@ const (
 	ConfigKey_WebOpenLinksInternally = "web:openlinksinternally"
 	ConfigKey_WebDefaultUrl          = "web:defaulturl"
 	ConfigKey_WebDefaultSearch       = "web:defaultsearch"
+	ConfigKey_WebCdpEnabled          = "web:cdpenabled"
+	ConfigKey_WebCdpPort             = "web:cdpport"
+	ConfigKey_WebProxyMode           = "web:proxymode"
+	ConfigKey_WebProxyServer         = "web:proxyserver"
+	ConfigKey_WebProxyBypass         = "web:proxybypass"
+	ConfigKey_WebProxyPacUrl         = "web:proxypacurl"
 
 	ConfigKey_AutoUpdateClear         = "autoupdate:*"
 	ConfigKey_AutoUpdateEnabled       = "autoupdate:enabled"

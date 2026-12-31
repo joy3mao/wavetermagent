@@ -1,15 +1,15 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// [INPUT]: 读取当前 Wave 标签页的浏览器设置。
-// [OUTPUT]: 编辑代理、CDP 与 HTTP 头覆盖规则。
-// [POS]: 在浏览器区块内打开，保存后更新所属会话。
+// [INPUT]: 读取全局浏览器默认配置或 Wave 标签页的独立配置。
+// [OUTPUT]: 编辑代理和 CDP，并在浏览器区块内编辑 HTTP 头。
+// [POS]: 浏览器区块与全局设置共享紧凑表单控件。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { type UiText } from "@/util/ui-language";
 import { cn, fireAndForget } from "@/util/util";
 import type { BrowserSettings } from "@/util/webpartition";
-import { memo, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 
 const ProxyModes = [
     { value: "system", label: "System" },
@@ -17,7 +17,7 @@ const ProxyModes = [
     { value: "fixed", label: "Fixed proxy server" },
     { value: "pac", label: "PAC script" },
 ];
-const InputClassName = "px-3 py-2 bg-zinc-800 border rounded focus:outline-none w-full max-w-md";
+const InputClassName = "min-w-0 w-full max-w-md rounded border border-border bg-panel px-2 py-1 text-xs focus:border-accent focus:outline-none";
 
 interface TextSettingProps {
     value: string;
@@ -25,7 +25,7 @@ interface TextSettingProps {
     onCommit: (value: string) => void;
 }
 
-const TextSetting = memo(({ value, placeholder, onCommit }: TextSettingProps) => {
+export const TextSetting = memo(({ value, placeholder, onCommit }: TextSettingProps) => {
     const [draft, setDraft] = useState<string>(null);
     return (
         <input
@@ -42,7 +42,7 @@ const TextSetting = memo(({ value, placeholder, onCommit }: TextSettingProps) =>
                 }
             }}
             onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                     e.currentTarget.blur();
                 }
             }}
@@ -65,9 +65,9 @@ function HeaderEditor({ title, headers, save, t }: {
         /[^\t\x20-\x7e\x80-\xff]/.test(value)) || new Set(names).size !== rows.length;
     return (
         <fieldset disabled={saving} className="flex flex-col gap-2">
-            <legend className="text-lg font-semibold">{title}</legend>
+            <legend className="text-sm font-semibold">{title}</legend>
             {rows.map(([name, value], i) => (
-                <div key={i} className="flex items-center gap-2">
+                <div key={i} className="flex items-center gap-1.5">
                     <input className={InputClassName} aria-label="Header name" placeholder={t("Name")} value={name}
                         onChange={e => setDraft(rows.map((row, j) => i === j ? [e.target.value, value] : row))} />
                     <input className={InputClassName} aria-label="Header value" placeholder={t("Value")} value={value}
@@ -75,7 +75,7 @@ function HeaderEditor({ title, headers, save, t }: {
                     <button onClick={() => setDraft(rows.filter((_, j) => i !== j))}>{t("Remove")}</button>
                 </div>
             ))}
-            <div className="flex gap-4">
+            <div className="flex gap-3">
                 <button onClick={() => setDraft([...rows, ["", ""]])}>{t("Add header")}</button>
                 {draft && <button disabled={invalid} onClick={async () => {
                     setSaving(true);
@@ -86,7 +86,7 @@ function HeaderEditor({ title, headers, save, t }: {
                     }
                 }}>{t("Save")}</button>}
             </div>
-            {invalid && <div className="text-sm text-secondary">{t("Enter a unique HTTP header name and a valid single-line value.")}</div>}
+            {invalid && <div className="text-secondary">{t("Enter a unique HTTP header name and a valid single-line value.")}</div>}
         </fieldset>
     );
 }
@@ -94,13 +94,15 @@ function HeaderEditor({ title, headers, save, t }: {
 interface BrowserSettingsContentProps {
     settings: BrowserSettings;
     t: UiText;
-    sessionName: string;
-    error: string;
-    onClose: () => void;
+    sessionName?: string;
+    error?: string;
+    onClose?: () => void;
+    globalDefaults?: boolean;
+    children?: ReactNode;
     save: (key: keyof BrowserSettings, value: BrowserSettings[keyof BrowserSettings] | null) => Promise<boolean>;
 }
 
-export const BrowserSettingsContent = memo(({ settings, t, sessionName, error, onClose, save }: BrowserSettingsContentProps) => {
+export const BrowserSettingsContent = memo(({ settings, t, sessionName, error, onClose, globalDefaults = false, children, save }: BrowserSettingsContentProps) => {
     const proxyMode = settings?.["web:proxymode"] || "system";
     const cdpEnabled = settings?.["web:cdpenabled"] ?? false;
     const cdpPort = settings?.["web:cdpport"] ?? 9222;
@@ -111,16 +113,24 @@ export const BrowserSettingsContent = memo(({ settings, t, sessionName, error, o
     };
 
     return (
-        <div className="flex h-full flex-col gap-8 overflow-y-auto p-4 [&>*]:shrink-0">
-            <div className="flex items-center justify-between gap-3">
-                <h2 className="text-xl font-semibold">{t("Browser Settings")}</h2>
-                <button type="button" onClick={onClose}>{t("Close")}</button>
-            </div>
-            {error && <p role="alert" className="text-sm text-red-400">{t(error)}</p>}
+        <div className="flex h-full flex-col gap-4 overflow-y-auto px-3 py-2 text-xs [&>*]:shrink-0">
+            {!globalDefaults && (
+                <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold">{t("Browser Settings")}</h2>
+                    <button type="button" onClick={onClose}>{t("Close")}</button>
+                </div>
+            )}
+            {error && <p role="alert" className="text-red-400">{t(error)}</p>}
+            {children}
+            {globalDefaults && (
+                <p className="text-secondary">
+                    {t("Wave copies CDP and proxy defaults to the first tab of an empty workspace. Existing tabs keep their own settings. Additional tabs start with CDP off and the system proxy.")}
+                </p>
+            )}
 
-            <section className="flex flex-col gap-3">
-                <h2 className="text-lg font-semibold">{t("CDP Debugging")}</h2>
-                <label className="flex items-center gap-2 text-sm">
+            <section className="flex flex-col gap-1.5">
+                <h2 className="text-sm font-semibold">{t("CDP Debugging")}</h2>
+                <label className="flex items-center gap-2">
                     <input
                         type="checkbox"
                         checked={cdpEnabled}
@@ -128,7 +138,7 @@ export const BrowserSettingsContent = memo(({ settings, t, sessionName, error, o
                     />
                     {t("Enable CDP")}
                 </label>
-                <label className="flex flex-col gap-1 text-sm text-secondary">
+                <label className="flex flex-col gap-0.5 text-secondary">
                     {t("CDP debug port")}
                     <TextSetting
                         value={String(cdpPort)}
@@ -145,21 +155,21 @@ export const BrowserSettingsContent = memo(({ settings, t, sessionName, error, o
                     />
                 </label>
                 {cdpPortError && (
-                    <p role="alert" className="text-sm text-red-400">
+                    <p role="alert" className="text-red-400">
                         {t(cdpPortError)}
                     </p>
                 )}
-                {cdpEnabled && (
+                {cdpEnabled && sessionName && (
                     <code className="select-all break-all text-xs text-secondary">
                         playwright-cli -s={sessionName} attach --cdp=http://127.0.0.1:{cdpPort}
                     </code>
                 )}
             </section>
 
-            <section className="flex flex-col gap-4">
-                <div className="text-lg font-semibold">{t("Proxy")}</div>
-                <div className="flex flex-col gap-1">
-                    <div className="text-sm text-secondary">{t("Mode")}</div>
+            <section className="flex flex-col gap-1.5">
+                <h2 className="text-sm font-semibold">{t("Proxy")}</h2>
+                <label className="flex flex-col gap-0.5">
+                    <span className="text-secondary">{t("Mode")}</span>
                     <select
                         className={cn(InputClassName, "cursor-pointer")}
                         value={proxyMode}
@@ -171,48 +181,52 @@ export const BrowserSettingsContent = memo(({ settings, t, sessionName, error, o
                             </option>
                         ))}
                     </select>
-                </div>
+                </label>
                 {proxyMode === "fixed" && (
                     <>
-                        <div className="flex flex-col gap-1">
-                            <div className="text-sm text-secondary">{t("Proxy server")}</div>
+                        <label className="flex flex-col gap-0.5">
+                            <span className="text-secondary">{t("Proxy server")}</span>
                             <TextSetting
                                 value={settings?.["web:proxyserver"]}
                                 placeholder="http://127.0.0.1:7890 or socks5://127.0.0.1:1080"
                                 onCommit={(v) => saveValue("web:proxyserver", v || null)}
                             />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                            <div className="text-sm text-secondary">{t("Bypass hosts")}</div>
+                        </label>
+                        <label className="flex flex-col gap-0.5">
+                            <span className="text-secondary">{t("Bypass hosts")}</span>
                             <TextSetting
                                 value={settings?.["web:proxybypass"]}
                                 placeholder="*.example.com,10.0.0.0/8"
                                 onCommit={(v) => saveValue("web:proxybypass", v || null)}
                             />
-                            <div className="text-xs text-muted-foreground">
+                            <span className="text-muted-foreground">
                                 {t("Comma-separated. Localhost is always bypassed.")}
-                            </div>
-                        </div>
+                            </span>
+                        </label>
                     </>
                 )}
                 {proxyMode === "pac" && (
-                    <div className="flex flex-col gap-1">
-                        <div className="text-sm text-secondary">{t("PAC script URL or local file path")}</div>
+                    <label className="flex flex-col gap-0.5">
+                        <span className="text-secondary">{t("PAC script URL or local file path")}</span>
                         <TextSetting
                             value={settings?.["web:proxypacurl"]}
                             placeholder="https://example.com/proxy.pac or /path/to/proxy.pac"
                             onCommit={(v) => saveValue("web:proxypacurl", v || null)}
                         />
-                        <div className="text-xs text-muted-foreground">
+                        <span className="text-muted-foreground">
                             {t("Local paths must be absolute (or start with ~/).")}
-                        </div>
-                    </div>
+                        </span>
+                    </label>
                 )}
             </section>
-            <HeaderEditor t={t} title={t("Request headers")} headers={settings?.["web:requestheaders"]}
-                save={values => save("web:requestheaders", values)} />
-            <HeaderEditor t={t} title={t("Response headers")} headers={settings?.["web:responseheaders"]}
-                save={values => save("web:responseheaders", values)} />
+            {!globalDefaults && (
+                <>
+                    <HeaderEditor t={t} title={t("Request headers")} headers={settings?.["web:requestheaders"]}
+                        save={values => save("web:requestheaders", values)} />
+                    <HeaderEditor t={t} title={t("Response headers")} headers={settings?.["web:responseheaders"]}
+                        save={values => save("web:responseheaders", values)} />
+                </>
+            )}
         </div>
     );
 });

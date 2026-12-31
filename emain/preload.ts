@@ -62,6 +62,14 @@ contextBridge.exposeInMainWorld("api", {
     captureScreenshot: (rect: Rectangle) => ipcRenderer.invoke("capture-screenshot", rect),
     setKeyboardChordMode: () => ipcRenderer.send("set-keyboard-chord-mode"),
     prepareBrowserSession: (blockId: string) => ipcRenderer.invoke("prepare-browser-session", blockId),
+    setBrowserDevToolsOpen: (id: number, open: boolean) => ipcRenderer.invoke("set-browser-devtools-open", id, open),
+    setBrowserDevToolsBounds: (id: number, bounds: Rectangle | null) =>
+        ipcRenderer.send("set-browser-devtools-bounds", id, bounds),
+    onBrowserDevToolsChanged: (callback: (id: number, open: boolean) => void) => {
+        const listener = (_event: Electron.IpcRendererEvent, id: number, open: boolean) => callback(id, open);
+        ipcRenderer.on("browser-devtools-changed", listener);
+        return () => ipcRenderer.removeListener("browser-devtools-changed", listener);
+    },
     clearWebviewStorage: (webContentsId: number) => ipcRenderer.invoke("clear-webview-storage", webContentsId),
     setWaveAIOpen: (isOpen: boolean) => ipcRenderer.send("set-waveai-open", isOpen),
     closeBuilderWindow: () => ipcRenderer.send("close-builder-window"),

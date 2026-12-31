@@ -131,6 +131,9 @@ declare global {
         captureScreenshot(rect: Electron.Rectangle): Promise<string>; // capture-screenshot
         setKeyboardChordMode: () => void; // set-keyboard-chord-mode
         prepareBrowserSession: (blockId: string) => Promise<string | undefined>;
+        setBrowserDevToolsOpen: (id: number, open: boolean) => Promise<void>;
+        setBrowserDevToolsBounds: (id: number, bounds: Electron.Rectangle | null) => void;
+        onBrowserDevToolsChanged: (callback: (id: number, open: boolean) => void) => () => void;
         clearWebviewStorage: (webContentsId: number) => Promise<void>; // clear-webview-storage
         setWaveAIOpen: (isOpen: boolean) => void; // set-waveai-open
         closeBuilderWindow: () => void; // close-builder-window

@@ -1,6 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 实现渲染层使用的 ElectronApi 接口。
+// [OUTPUT]: 提供预览环境的 Electron 接口桩。
+// [POS]: 在浏览器预览中替代 Electron preload 接口。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 const previewElectronApi: ElectronApi = {
     getAuthKey: () => "",
     getIsDev: () => false,
@@ -47,9 +52,13 @@ const previewElectronApi: ElectronApi = {
     sendLog: (_log: string) => {},
     onQuicklook: (_filePath: string) => {},
     openNativePath: (_filePath: string) => {},
+    getPathForFile: (_file: File) => "",
     captureScreenshot: (_rect: Electron.Rectangle) => Promise.resolve(""),
     setKeyboardChordMode: () => {},
     prepareBrowserSession: (_blockId: string) => Promise.resolve(undefined),
+    setBrowserDevToolsOpen: async () => {},
+    setBrowserDevToolsBounds: () => {},
+    onBrowserDevToolsChanged: () => () => {},
     clearWebviewStorage: (_webContentsId: number) => Promise.resolve(),
     setWaveAIOpen: (_isOpen: boolean) => {},
     closeBuilderWindow: () => {},

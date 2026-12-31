@@ -1,6 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// [INPUT]: 读取 Wave 窗口、工作区标签和 Electron 原生视图。
+// [OUTPUT]: 创建窗口并定位工作区标签和停靠面板。
+// [POS]: 切换标签后更新标签视图与开发者工具的堆叠顺序。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 import { ClientService, ObjectService, WindowService, WorkspaceService } from "@/app/store/services";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -17,6 +22,7 @@ import {
     setWasInFg,
 } from "./emain-activity";
 import { closeTabBrowser } from "./browser-settings";
+import { layoutBrowserDevTools } from "./browser-devtools";
 import { log } from "./emain-log";
 import { getElectronAppBasePath, isDev, unamePlatform } from "./emain-platform";
 import { getOrCreateWebViewForTab, getWaveTabViewByWebContentsId, WaveTabView } from "./emain-tabview";
@@ -543,6 +549,7 @@ export class WaveBrowserWindow extends BaseWindow {
             }
             tabView?.positionTabOffScreen(curBounds);
         }
+        layoutBrowserDevTools(this);
     }
 
     async queueCreateTab() {

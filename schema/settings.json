@@ -202,6 +202,30 @@
         "web:defaultsearch": {
           "type": "string"
         },
+        "web:cdpenabled": {
+          "type": "boolean"
+        },
+        "web:cdpport": {
+          "type": "integer"
+        },
+        "web:proxymode": {
+          "type": "string",
+          "enum": [
+            "system",
+            "direct",
+            "fixed",
+            "pac"
+          ]
+        },
+        "web:proxyserver": {
+          "type": "string"
+        },
+        "web:proxybypass": {
+          "type": "string"
+        },
+        "web:proxypacurl": {
+          "type": "string"
+        },
         "autoupdate:*": {
           "type": "boolean"
         },

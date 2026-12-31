@@ -3,16 +3,17 @@
 > L2 | 父级：[/CLAUDE.md](../CLAUDE.md)
 
 browser-settings.ts：按 Wave 标签页维护持久浏览器会话。应用代理、HTTP 头和 CDP。清理已删除的会话。
+browser-devtools.ts：将 Chromium 开发者工具叠放于所属窗口的活动标签视图上方。网页销毁时释放工具视图。
 authkey.ts：给 Wave 本地服务请求注入认证头。
 emain.ts：编排 Electron 启动、应用事件和退出。启动内置语音任务。打开窗口前移除已关闭标签页的浏览器目录。
 emain-activity.ts：记录窗口活跃状态和终端命令计数。
 emain-builder.ts：创建和索引 Builder 窗口。
 emain-events.ts：分发服务端事件。
-emain-ipc.ts：初始化主进程 IPC。校验浏览器会话请求来自所属标签页。校验网页提示的来源和所属窗口。给内嵌网页及其弹窗绑定菜单，使用所属窗口保存图片。
+emain-ipc.ts：初始化主进程 IPC。校验浏览器会话与开发者工具请求来自所属标签页。给网页及弹窗绑定菜单，使用所属窗口保存图片。
 emain-log.ts：将主进程日志写入 Wave 数据目录。
 emain-menu.ts：按界面语言刷新操作系统应用菜单及区块菜单。
 emain-platform.ts：确定数据目录、配置目录和平台路径。
-emain-tabview.ts：创建和索引工作区标签页的 WebContents。将网页打开请求交给当前标签页的浏览器。为空白弹窗和表单弹窗保留原生窗口。
+emain-tabview.ts：创建和索引工作区标签页的 WebContents。按全局设置打开 Wave 界面中的链接。为空白弹窗和表单弹窗保留原生窗口。
 emain-util.ts：提供窗口缩放、导航和按键处理。
 emain-voice.ts：校验 Wave 页面身份。验证 SenseVoice 缓存后清理旧版 Whisper 权重。启动和取消转写进程。
 emain-voice-worker.ts：在独立进程用 sherpa-onnx 和 SenseVoice 解码 PCM 样本。

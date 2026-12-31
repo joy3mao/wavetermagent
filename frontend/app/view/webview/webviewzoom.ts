@@ -2,84 +2,77 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // [INPUT]: 读取 WebView 内的文档宽度和原生缩放。
-// [OUTPUT]: 设置单个网页的自动或手动缩放。
-// [POS]: 在网页文档内缩放，保留共用会话的独立区块。
+// [OUTPUT]: 设置网页的自动或手动缩放。
+// [POS]: 用 Chromium 页面缩放保持网页视口与元素坐标一致。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import type { WebviewTag } from "electron";
 
-// 此函数会序列化到 WebView 中执行。只依赖网页上下文和传入值。
-export function zoomPageToWidth(manualZoom: number | null, nativeZoom: number): number {
-    const marker = Symbol.for("waveterm.webview.zoom");
-    type ZoomOverride = { value: string; priority: string; applied: string };
-    const root = document.documentElement as HTMLElement & { [marker]?: ZoomOverride };
-    if (root == null || root.clientWidth === 0) {
-        return 1;
-    }
-    const previous = root[marker];
-    const style = root.style;
-    if (
-        previous != null &&
-        style.getPropertyValue("zoom") === previous.applied &&
-        style.getPropertyPriority("zoom") === "important"
-    ) {
-        style.setProperty("zoom", previous.value, previous.priority);
-    }
-    delete root[marker];
-
-    const original = style.getPropertyValue("zoom");
-    const priority = style.getPropertyPriority("zoom");
-    const authoredZoom = Number(getComputedStyle(root).zoom) || 1;
-    const baseline = authoredZoom / nativeZoom;
-    let factor = manualZoom;
-    if (factor == null) {
-        // 在同一任务内测量未缩放宽度。避免用上次的适配结果计算新比例。
-        if (nativeZoom !== 1) {
-            style.setProperty("zoom", String(baseline), "important");
-        }
-        const viewport = root.clientWidth;
-        const content = Math.max(root.scrollWidth, document.scrollingElement?.scrollWidth ?? 0);
-        factor = content > viewport + 1 ? Math.max(0.25, Math.floor((viewport / content) * 1000) / 1000) : 1;
-        if (nativeZoom !== 1) {
-            style.setProperty("zoom", original, priority);
-        }
-    }
-    const target = baseline * factor;
-    if (Math.abs(target - authoredZoom) > 0.00001) {
-        style.setProperty("zoom", String(target), "important");
-        root[marker] = { value: original, priority, applied: style.getPropertyValue("zoom") };
-    }
-    return factor;
-}
+const WidthTolerance = 2;
+const GetPageWidths = `(() => {
+    const root = document.documentElement;
+    return [root.clientWidth, Math.max(root.scrollWidth, document.scrollingElement?.scrollWidth ?? 0)];
+})()`;
 
 export function watchWebViewZoom(webview: WebviewTag, zoom: number | null): () => void {
     let frame: number | undefined;
-    const update = () => {
+    let revision = 0;
+    let minContentWidth = 0;
+
+    async function apply(currentRevision: number) {
+        if (!webview.isConnected || webview.clientWidth === 0) return;
+        const currentZoom = webview.getZoomFactor() || 1;
+        if (zoom != null) {
+            if (currentZoom !== zoom) webview.setZoomFactor(zoom);
+            return;
+        }
+
+        const [viewport, content]: [number, number] = await webview.executeJavaScript(GetPageWidths);
+        if (viewport === 0 || currentRevision !== revision || !webview.isConnected || webview.clientWidth === 0) return;
+        if (content > viewport + WidthTolerance) {
+            minContentWidth = content;
+        } else if (currentZoom === 1) {
+            minContentWidth = 0;
+        }
+
+        // 网页宽度使用当前 CSS 像素。换算为原生视口宽度后计算缩放比例。
+        const availableWidth = viewport * currentZoom;
+        const target = availableWidth + WidthTolerance < minContentWidth
+            ? Math.max(0.25, Math.floor((availableWidth / minContentWidth) * 1000) / 1000)
+            : 1;
+        if (Math.abs(target - currentZoom) < 0.002) return;
+        webview.setZoomFactor(target);
+        // 恢复 100% 后按当前断点复核。导航可能继承同源网页的缩放级别。
+        if (target === 1) update();
+    }
+
+    function update() {
+        revision++;
         if (frame != null) return;
         frame = requestAnimationFrame(() => {
             frame = undefined;
-            if (!webview.isConnected || webview.clientWidth === 0) return;
-            try {
-                const nativeZoom = webview.getZoomFactor() || 1;
-                const args = JSON.stringify([zoom, nativeZoom]);
-                void webview.executeJavaScript(`(${zoomPageToWidth.toString()})(...${args})`).catch(() => {
-                    // 导航切换时，旧文档可能已销毁。新文档会收到 dom-ready。
-                });
-            } catch {
-                // WebView 可能在布局刷新时脱离宿主。
-            }
+            void apply(revision).catch(() => {
+                // 导航和布局切换时，旧文档或 WebView 可能已销毁。
+            });
         });
-    };
+    }
+
+    function reset() {
+        minContentWidth = 0;
+        update();
+    }
+
     const observer = zoom == null ? new ResizeObserver(update) : undefined;
     observer?.observe(webview);
-    webview.addEventListener("dom-ready", update);
+    webview.addEventListener("dom-ready", reset);
     webview.addEventListener("did-finish-load", update);
     webview.addEventListener("did-navigate-in-page", update);
     update();
     return () => {
+        revision++;
         if (frame != null) cancelAnimationFrame(frame);
         observer?.disconnect();
-        webview.removeEventListener("dom-ready", update);
+        webview.removeEventListener("dom-ready", reset);
         webview.removeEventListener("did-finish-load", update);
         webview.removeEventListener("did-navigate-in-page", update);
     };

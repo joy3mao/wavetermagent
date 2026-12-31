@@ -13,6 +13,9 @@ export type WebViewEnv = WaveEnvSubset<{
         openExternal: WaveEnv["electron"]["openExternal"];
         getWebviewPreload: WaveEnv["electron"]["getWebviewPreload"];
         prepareBrowserSession: WaveEnv["electron"]["prepareBrowserSession"];
+        setBrowserDevToolsOpen: WaveEnv["electron"]["setBrowserDevToolsOpen"];
+        setBrowserDevToolsBounds: WaveEnv["electron"]["setBrowserDevToolsBounds"];
+        onBrowserDevToolsChanged: WaveEnv["electron"]["onBrowserDevToolsChanged"];
         clearWebviewStorage: WaveEnv["electron"]["clearWebviewStorage"];
         getConfigDir: WaveEnv["electron"]["getConfigDir"];
         setWebviewFocus: WaveEnv["electron"]["setWebviewFocus"];
@@ -20,7 +23,6 @@ export type WebViewEnv = WaveEnvSubset<{
     rpc: {
         FetchSuggestionsCommand: WaveEnv["rpc"]["FetchSuggestionsCommand"];
         SetMetaCommand: WaveEnv["rpc"]["SetMetaCommand"];
-        SetConfigCommand: WaveEnv["rpc"]["SetConfigCommand"];
     };
     atoms: Pick<WaveEnv["atoms"], "workspaceId">;
     wos: WaveEnv["wos"];

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // [INPUT]: 读取 Wave 配置和内置默认值。
-// [OUTPUT]: 提供设置类型、合并及持久化。
+// [OUTPUT]: 提供设置类型、合并、持久化和浏览器默认配置快照。
 // [POS]: 声明应用级设置与合并规则。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -125,9 +125,15 @@ type SettingsType struct {
 	EditorInlineDiff          bool    `json:"editor:inlinediff,omitempty"`
 
 	WebClear               bool   `json:"web:*,omitempty"`
-	WebOpenLinksInternally bool   `json:"web:openlinksinternally,omitempty"`
+	WebOpenLinksInternally *bool  `json:"web:openlinksinternally,omitempty"`
 	WebDefaultUrl          string `json:"web:defaulturl,omitempty"`
 	WebDefaultSearch       string `json:"web:defaultsearch,omitempty"`
+	WebCdpEnabled          *bool  `json:"web:cdpenabled,omitempty"`
+	WebCdpPort             *int64 `json:"web:cdpport,omitempty"`
+	WebProxyMode           string `json:"web:proxymode,omitempty" jsonschema:"enum=system,enum=direct,enum=fixed,enum=pac"`
+	WebProxyServer         string `json:"web:proxyserver,omitempty"`
+	WebProxyBypass         string `json:"web:proxybypass,omitempty"`
+	WebProxyPacUrl         string `json:"web:proxypacurl,omitempty"`
 
 	AutoUpdateClear         bool    `json:"autoupdate:*,omitempty"`
 	AutoUpdateEnabled       bool    `json:"autoupdate:enabled,omitempty"`
@@ -565,7 +571,10 @@ func ReadWaveHomeConfigFile(fileName string) (waveobj.MetaMapType, []ConfigError
 func WriteWaveHomeConfigFile(fileName string, m waveobj.MetaMapType) error {
 	configWriteLock.Lock()
 	defer configWriteLock.Unlock()
+	return writeWaveHomeConfigFile(fileName, m)
+}
 
+func writeWaveHomeConfigFile(fileName string, m waveobj.MetaMapType) error {
 	configDirAbsPath := wavebase.GetWaveConfigDir()
 	fullFileName := filepath.Join(configDirAbsPath, fileName)
 	barr, err := jsonMarshalConfigInOrder(m)
@@ -659,6 +668,29 @@ func readConfigPart(partName string, simpleMerge bool) (waveobj.MetaMapType, []C
 	rtn := defaultConfigs
 	allErrs := append(cerrs, cerrs1...)
 	return mergeMetaMap(rtn, homeConfigs, simpleMerge), allErrs
+}
+
+// ReadBrowserDefaults 读取已保存的设置，供首个标签页在创建时复制。
+func ReadBrowserDefaults() waveobj.MetaMapType {
+	config, _ := readConfigPart("settings", false)
+	var settings SettingsType
+	utilfn.ReUnmarshal(&settings, config)
+	meta := make(waveobj.MetaMapType)
+	if settings.WebCdpEnabled != nil {
+		meta["web:cdpenabled"] = *settings.WebCdpEnabled
+	}
+	if settings.WebCdpPort != nil {
+		meta["web:cdpport"] = *settings.WebCdpPort
+	}
+	for key, value := range map[string]string{
+		"web:proxymode": settings.WebProxyMode, "web:proxyserver": settings.WebProxyServer,
+		"web:proxybypass": settings.WebProxyBypass, "web:proxypacurl": settings.WebProxyPacUrl,
+	} {
+		if value != "" {
+			meta[key] = value
+		}
+	}
+	return meta
 }
 
 // this function should only be called by the wconfig code.
@@ -835,6 +867,8 @@ func convertJsonNumber(num json.Number, ctype reflect.Type) (interface{}, error)
 }
 
 func SetBaseConfigValue(toMerge waveobj.MetaMapType) error {
+	configWriteLock.Lock()
+	defer configWriteLock.Unlock()
 	m, cerrs := ReadWaveHomeConfigFile(SettingsFile)
 	if len(cerrs) > 0 {
 		return fmt.Errorf("error reading config file: %v", cerrs[0])
@@ -880,7 +914,7 @@ func SetBaseConfigValue(toMerge waveobj.MetaMapType) error {
 			m[configKey] = val
 		}
 	}
-	return WriteWaveHomeConfigFile(SettingsFile, m)
+	return writeWaveHomeConfigFile(SettingsFile, m)
 }
 
 func SetConnectionsConfigValue(connName string, toMerge waveobj.MetaMapType) error {

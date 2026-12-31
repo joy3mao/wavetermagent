@@ -1,9 +1,16 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
+
+// [INPUT]: 使用临时配置目录和真实 SQLite 数据库。
+// [OUTPUT]: 验证工作区列表和标签页浏览器默认值。
+// [POS]: 覆盖首个标签页创建、后续新增和读取已有配置。
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
 package wcore
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,8 +18,65 @@ import (
 	"github.com/google/uuid"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
+	"github.com/wavetermdev/waveterm/pkg/wconfig"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
+
+func TestBrowserDefaultsAreCopiedOnlyWhenCreatingFirstTab(t *testing.T) {
+	ctx := initTestWStore(t)
+	previousConfigHome := wavebase.ConfigHome_VarCache
+	wavebase.ConfigHome_VarCache = t.TempDir()
+	t.Cleanup(func() { wavebase.ConfigHome_VarCache = previousConfigHome })
+
+	settings := waveobj.MetaMapType{
+		"web:cdpenabled":  true,
+		"web:cdpport":     json.Number("9224"),
+		"web:proxymode":   "fixed",
+		"web:proxyserver": "http://127.0.0.1:7890",
+		"web:proxybypass": "*.example.test",
+		"web:proxypacurl": "/tmp/proxy.pac",
+		"web:defaulturl":  "https://example.test",
+	}
+	if err := wconfig.SetBaseConfigValue(settings); err != nil {
+		t.Fatal(err)
+	}
+	ws := &waveobj.Workspace{OID: uuid.NewString()}
+	if err := wstore.DBInsert(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+	first, err := createTabObj(ctx, ws.OID, "T1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Meta) != 6 || first.Meta["web:cdpport"] != int64(9224) {
+		t.Fatalf("first tab did not copy the six browser settings: %v", first.Meta)
+	}
+	for _, key := range []string{"web:cdpenabled", "web:proxymode", "web:proxyserver", "web:proxybypass", "web:proxypacurl"} {
+		if first.Meta[key] != settings[key] {
+			t.Errorf("first tab setting %s = %v, want %v", key, first.Meta[key], settings[key])
+		}
+	}
+	if err := wconfig.SetBaseConfigValue(waveobj.MetaMapType{"web:cdpenabled": false, "web:proxymode": "direct", "web:cdpport": nil}); err != nil {
+		t.Fatal(err)
+	}
+	additional, err := createTabObj(ctx, ws.OID, "T2")
+	if err != nil || len(additional.Meta) != 0 {
+		t.Fatalf("additional tab should start with built-in defaults: %v, %v", additional, err)
+	}
+	restored, err := wstore.DBMustGet[*waveobj.Tab](ctx, first.OID)
+	if err != nil || restored.Meta["web:cdpenabled"] != true || restored.Meta["web:proxymode"] != "fixed" {
+		t.Fatalf("saved tab should retain its own browser settings: %v, %v", restored, err)
+	}
+	for _, tab := range []*waveobj.Tab{first, additional} {
+		if _, err := DeleteTab(ctx, ws.OID, tab.OID, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopened, err := createTabObj(ctx, ws.OID, "T1")
+	if err != nil || reopened.Meta["web:cdpenabled"] != false || reopened.Meta["web:proxymode"] != "direct" || reopened.Meta["web:cdpport"] != nil {
+		t.Fatalf("new first tab should copy current settings: %v, %v", reopened, err)
+	}
+}
 
 // initTestWStore points wstore at a fresh, real sqlite DB (real migrations,
 // real driver - not mocked) under t.TempDir() so each test gets an isolated

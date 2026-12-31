@@ -3,7 +3,7 @@
 
 // [INPUT]: 接收当前 Wave 标签页、区块布局和打开链接请求。
 // [OUTPUT]: 提供区块操作与网页打开入口。
-// [POS]: 网页请求交给服务端复用浏览器区块。
+// [POS]: 按全局设置打开链接。内置网页请求交给服务端复用浏览器区块。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -531,7 +531,8 @@ function getLocalHostDisplayNameAtom(): Atom<string> {
 }
 
 async function openLink(uri: string, forceOpenInternally = false) {
-    if (/^https?:\/\//i.test(uri) || (forceOpenInternally && /^(file:|about:blank$)/i.test(uri))) {
+    const openInternally = forceOpenInternally || globalStore.get(atoms.fullConfigAtom)?.settings?.["web:openlinksinternally"] !== false;
+    if ((openInternally && /^https?:\/\//i.test(uri)) || (forceOpenInternally && /^(file:|about:blank$)/i.test(uri))) {
         await createBlock({ meta: { view: "web", url: uri } });
     } else {
         getApi().openExternal(uri);

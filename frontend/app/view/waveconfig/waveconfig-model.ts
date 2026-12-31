@@ -3,7 +3,7 @@
 
 // [INPUT]: 读取配置和设置 RPC。
 // [OUTPUT]: 提供配置导航与保存操作。
-// [POS]: 将 CDP 开关与端口放在 Browser 页面。
+// [POS]: 浏览器页编辑全局 CDP 和代理默认值。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { BlockNodeModel } from "@/app/block/blocktypes";
@@ -12,6 +12,7 @@ import type { TabModel } from "@/app/store/tab-model";
 import { makeORef } from "@/app/store/wos";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { AgentsVisualContent } from "@/app/view/waveconfig/agentsvisual";
+import { BrowserDefaultsContent } from "@/app/view/waveconfig/browserdefaults";
 import { SecretsContent } from "@/app/view/waveconfig/secretscontent";
 import { WaveConfigView } from "@/app/view/waveconfig/waveconfig";
 import type { WaveConfigEnv } from "@/app/view/waveconfig/waveconfigenv";
@@ -94,6 +95,12 @@ function makeConfigFiles(isWindows: boolean): ConfigFile[] {
             language: "json",
             docsUrl: "https://docs.waveterm.dev/tab-backgrounds",
             hasJsonView: true,
+        },
+        {
+            name: "Browser",
+            path: "browser",
+            hasJsonView: false,
+            visualComponent: BrowserDefaultsContent,
         },
         {
             name: "Secrets",

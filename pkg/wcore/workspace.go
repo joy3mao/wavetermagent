@@ -3,7 +3,7 @@
 //
 // [INPUT]: 读取工作区配置与持久化对象。
 // [OUTPUT]: 提供工作区与标签页生命周期操作。
-// [POS]: 新工作区使用独立标签页。删除前等待该工作区的 Agent 退出。
+// [POS]: 创建首个标签页时复制浏览器默认配置。删除工作区前等待其 Agent 退出。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 package wcore
@@ -246,7 +246,7 @@ func CreateTab(ctx context.Context, workspaceId string, tabName string, activate
 		tabName = getNextTabName(tabNames)
 	}
 
-	tab, err := createTabObj(ctx, workspaceId, tabName, nil)
+	tab, err := createTabObj(ctx, workspaceId, tabName)
 	if err != nil {
 		return "", fmt.Errorf("error creating tab: %w", err)
 	}
@@ -279,27 +279,34 @@ func CreateTab(ctx context.Context, workspaceId string, tabName string, activate
 	return tab.OID, nil
 }
 
-func createTabObj(ctx context.Context, workspaceId string, name string, meta waveobj.MetaMapType) (*waveobj.Tab, error) {
-	ws, err := GetWorkspace(ctx, workspaceId)
-	if err != nil {
-		return nil, fmt.Errorf("workspace %s not found: %w", workspaceId, err)
-	}
-	layoutStateId := uuid.NewString()
-	tab := &waveobj.Tab{
-		OID:         uuid.NewString(),
-		Name:        name,
-		BlockIds:    []string{},
-		LayoutState: layoutStateId,
-		Meta:        meta,
-	}
-	layoutState := &waveobj.LayoutState{
-		OID: layoutStateId,
-	}
-	ws.TabIds = append(ws.TabIds, tab.OID)
-	wstore.DBInsert(ctx, tab)
-	wstore.DBInsert(ctx, layoutState)
-	wstore.DBUpdate(ctx, ws)
-	return tab, nil
+func createTabObj(ctx context.Context, workspaceId string, name string) (*waveobj.Tab, error) {
+	return wstore.WithTxRtn(ctx, func(tx *wstore.TxWrap) (*waveobj.Tab, error) {
+		ctx := tx.Context()
+		ws, err := GetWorkspace(ctx, workspaceId)
+		if err != nil {
+			return nil, fmt.Errorf("workspace %s not found: %w", workspaceId, err)
+		}
+		tab := &waveobj.Tab{
+			OID:         uuid.NewString(),
+			Name:        name,
+			BlockIds:    []string{},
+			LayoutState: uuid.NewString(),
+		}
+		if len(ws.TabIds) == 0 {
+			tab.Meta = wconfig.ReadBrowserDefaults()
+		}
+		if err := wstore.DBInsert(ctx, tab); err != nil {
+			return nil, err
+		}
+		if err := wstore.DBInsert(ctx, &waveobj.LayoutState{OID: tab.LayoutState}); err != nil {
+			return nil, err
+		}
+		ws.TabIds = append(ws.TabIds, tab.OID)
+		if err := wstore.DBUpdate(ctx, ws); err != nil {
+			return nil, err
+		}
+		return tab, nil
+	})
 }
 
 // Must delete all blocks individually first.

@@ -3,7 +3,7 @@
 
 // [INPUT]: 读取 Web 区块模型及浏览器会话名称。
 // [OUTPUT]: 提供嵌入式 WebView 和导航操作。
-// [POS]: 浏览器标签共享所属 Wave 标签页的网络配置和会话。区块标题栏根据各网页的标题更新标签。独立导航栏显示当前网页地址。切换时重新绑定当前网页事件。主框架失败仅在对应标签显示提示条。
+// [POS]: 地址栏识别输入法确认键。裸域名先尝试 HTTP。浏览器标签共享所属 Wave 标签页的网络配置和会话。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { renderHeaderElements } from "@/app/block/blockutil";
@@ -31,6 +31,7 @@ import { Atom, PrimitiveAtom, atom, useAtomValue, useSetAtom } from "jotai";
 import { createRef, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { v7 as uuidv7 } from "uuid";
+import { BrowserDevToolsDock } from "./browserdevtoolsdock";
 import { BrowserSettingsContent } from "./browsersettingscontent";
 import "./webview.scss";
 import type { WebViewEnv } from "./webviewenv";
@@ -57,6 +58,8 @@ function getWebviewPreloadUrl(env: WebViewEnv) {
 }
 
 export class WebViewModel implements ViewModel {
+    readonly devToolsTabs = atom<Record<string, number>>({});
+    private pendingHttpsFallback = new WeakMap<WebviewTag, { httpUrl: string }>();
     viewType: string;
     blockId: string;
     tabModel: TabModel;
@@ -371,10 +374,11 @@ export class WebViewModel implements ViewModel {
     }
 
     handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+        // 输入法用回车确认候选词，部分 Chromium 事件只报告键码 229。
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
         const waveEvent = adaptFromReactOrNativeKeyEvent(event);
         if (checkKeyPressed(waveEvent, "Enter")) {
-            const url = globalStore.get(this.url);
-            this.loadUrl(url, "enter");
+            this.loadUrl(event.currentTarget.value, "enter");
             this.urlInputRef.current?.blur();
             return;
         }
@@ -423,7 +427,8 @@ export class WebViewModel implements ViewModel {
         }
 
         // Check if the URL looks like a local URL
-        const isLocal = /^(localhost|(\d{1,3}\.){3}\d{1,3})(:\d+)?$/.test(url.split("/")[0]);
+        const host = url.split(/[/?#]/, 1)[0];
+        const isLocal = /^(localhost|(\d{1,3}\.){3}\d{1,3})(:\d+)?$/i.test(host);
 
         if (isLocal) {
             // If it is a local URL, ensure it has http:// scheme
@@ -431,8 +436,7 @@ export class WebViewModel implements ViewModel {
         }
 
         // Check if the URL looks like a domain
-        const domainRegex = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
-        const isDomain = domainRegex.test(url.split("/")[0]);
+        const isDomain = this.isBareDomain(url);
 
         if (isDomain) {
             // If it looks like a domain, ensure it has https:// scheme
@@ -447,51 +451,61 @@ export class WebViewModel implements ViewModel {
         return searchTemplate.replace("{query}", encodeURIComponent(url));
     }
 
-    /**
-     * Load a new URL in the webview.
-     * @param newUrl The new URL to load in the webview.
-     */
-    loadUrl(newUrl: string, reason: string) {
-        const defaultSearchAtom = this.env.getSettingsKeyAtom("web:defaultsearch");
-        const searchTemplate = globalStore.get(defaultSearchAtom);
-        const nextUrl = this.ensureUrlScheme(newUrl, reason === "enter" ? searchTemplate ?? null : undefined);
-        console.log("webview loadUrl", reason, nextUrl, "cur=", this.webviewRef.current.getURL());
-        if (!this.webviewRef.current) {
-            return;
-        }
-        if (this.webviewRef.current.getURL() != nextUrl) {
-            fireAndForget(() => this.webviewRef.current.loadURL(nextUrl));
-        }
-        if (newUrl != nextUrl) {
-            globalStore.set(this.url, nextUrl);
-        }
+    private isBareDomain(url: string) {
+        return /^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?$/i.test(url.split(/[/?#]/, 1)[0]);
     }
 
-    /**
-     * Load a new URL in the webview and return a promise.
-     * @param newUrl The new URL to load in the webview.
-     * @param reason The reason for loading the URL.
-     * @returns Promise that resolves when the URL is loaded.
-     */
-    loadUrlPromise(newUrl: string, reason: string): Promise<void> {
+    willRetryAddressLoad(webview: WebviewTag, event: Electron.DidFailLoadEvent): boolean {
+        const httpUrl = this.pendingHttpsFallback.get(webview)?.httpUrl;
+        if (!httpUrl || !event.isMainFrame ||
+            !["ERR_CONNECTION_REFUSED", "ERR_CONNECTION_TIMED_OUT", "ERR_TIMED_OUT", "ERR_CONNECTION_RESET", "ERR_EMPTY_RESPONSE"].includes(event.errorDescription)) {
+            return false;
+        }
+        // 仅重试用户输入的地址。重定向后的地址及证书错误按原样报告。
+        return URL.canParse(event.validatedURL) && new URL(event.validatedURL).href.split("#")[0] === httpUrl;
+    }
+
+    loadUrl(newUrl: string, reason: string) {
+        if (this.webviewRef.current) fireAndForget(() => this.loadUrlPromise(newUrl, reason));
+    }
+
+    async loadUrlPromise(newUrl: string, reason: string): Promise<void> {
+        const webview = this.webviewRef.current;
+        if (!webview) throw new Error("WebView ref not available");
+        if (reason === "enter") newUrl = newUrl?.trim() ?? "";
+        const isBareAddress = reason === "enter" && this.isBareDomain(newUrl);
         const defaultSearchAtom = this.env.getSettingsKeyAtom("web:defaultsearch");
         const searchTemplate = globalStore.get(defaultSearchAtom);
-        const nextUrl = this.ensureUrlScheme(newUrl, reason === "enter" ? searchTemplate ?? null : undefined);
-        console.log("webview loadUrlPromise", reason, nextUrl, "cur=", this.webviewRef.current?.getURL());
-
-        if (!this.webviewRef.current) {
-            return Promise.reject(new Error("WebView ref not available"));
-        }
-
+        const nextUrl = isBareAddress ? "http://" + newUrl :
+            this.ensureUrlScheme(newUrl, reason === "enter" ? searchTemplate ?? null : undefined);
+        this.pendingHttpsFallback.delete(webview);
         if (newUrl != nextUrl) {
             globalStore.set(this.url, nextUrl);
         }
-
-        if (this.webviewRef.current.getURL() != nextUrl) {
-            return this.webviewRef.current.loadURL(nextUrl);
+        if (webview.getURL() === nextUrl) return;
+        if (!isBareAddress || !URL.canParse(nextUrl)) {
+            return webview.loadURL(nextUrl);
         }
 
-        return Promise.resolve();
+        const fallback = { httpUrl: new URL(nextUrl).href.split("#")[0] };
+        this.pendingHttpsFallback.set(webview, fallback);
+        let retry = false;
+        const onFailure = (event: Electron.DidFailLoadEvent) => {
+            retry ||= this.pendingHttpsFallback.get(webview) === fallback && this.willRetryAddressLoad(webview, event);
+        };
+        webview.addEventListener("did-fail-load", onFailure);
+        try {
+            await webview.loadURL(nextUrl);
+            return;
+        } catch (error) {
+            if (!retry || this.pendingHttpsFallback.get(webview) !== fallback) throw error;
+        } finally {
+            webview.removeEventListener("did-fail-load", onFailure);
+            if (this.pendingHttpsFallback.get(webview) === fallback) this.pendingHttpsFallback.delete(webview);
+        }
+        const httpsUrl = "https://" + newUrl;
+        if (this.webviewRef.current === webview) globalStore.set(this.url, httpsUrl);
+        await webview.loadURL(httpsUrl);
     }
 
     /**
@@ -508,26 +522,6 @@ export class WebViewModel implements ViewModel {
 
     setIsLoading(isLoading: boolean) {
         globalStore.set(this.isLoading, isLoading);
-    }
-
-    async setHomepageUrl(url: string, scope: "global" | "block") {
-        if (url != null && url != "") {
-            switch (scope) {
-                case "block":
-                    await this.env.rpc.SetMetaCommand(TabRpcClient, {
-                        oref: makeORef("block", this.blockId),
-                        meta: { pinnedurl: url },
-                    });
-                    break;
-                case "global":
-                    await this.env.rpc.SetMetaCommand(TabRpcClient, {
-                        oref: makeORef("block", this.blockId),
-                        meta: { pinnedurl: null },
-                    });
-                    await this.env.rpc.SetConfigCommand(TabRpcClient, { "web:defaulturl": url });
-                    break;
-            }
-        }
     }
 
     giveFocus(): boolean {
@@ -718,6 +712,8 @@ export class WebViewModel implements ViewModel {
 
         const isNavHidden = globalStore.get(this.hideNav);
         const devToolsGuest = globalStore.get(this.domReady) ? this.webviewRef.current : null;
+        const devToolsTab = devToolsGuest?.dataset.browserTab;
+        const devToolsOpen = devToolsTab ? globalStore.get(this.devToolsTabs)[devToolsTab] != null : devToolsGuest?.isDevToolsOpened();
         return [
             ...(this.viewType === "web" ? [
                 {
@@ -729,14 +725,6 @@ export class WebViewModel implements ViewModel {
             {
                 label: "Copy URL to Clipboard",
                 click: () => this.copyUrlToClipboard(),
-            },
-            {
-                label: "Set Block Homepage",
-                click: () => fireAndForget(() => this.setHomepageUrl(this.getUrl(), "block")),
-            },
-            {
-                label: "Set Default Homepage",
-                click: () => fireAndForget(() => this.setHomepageUrl(this.getUrl(), "global")),
             },
             {
                 type: "separator",
@@ -763,15 +751,17 @@ export class WebViewModel implements ViewModel {
                 submenu: zoomSubMenu,
             },
             {
-                label: devToolsGuest?.isDevToolsOpened() ? "Close DevTools" : "Open DevTools",
+                label: devToolsOpen ? "Close DevTools" : "Open DevTools",
                 enabled: devToolsGuest != null,
                 click: () => {
-                    if (this.webviewRef.current) {
-                        if (this.webviewRef.current.isDevToolsOpened()) {
-                            this.webviewRef.current.closeDevTools();
-                        } else {
-                            this.webviewRef.current.openDevTools();
-                        }
+                    if (!devToolsGuest?.isConnected) return;
+                    if (devToolsTab) {
+                        const id = devToolsGuest.getWebContentsId();
+                        fireAndForget(() => this.env.electron.setBrowserDevToolsOpen(id, !devToolsOpen));
+                    } else if (devToolsOpen) {
+                        devToolsGuest.closeDevTools();
+                    } else {
+                        devToolsGuest.openDevTools();
                     }
                 },
             },
@@ -1001,6 +991,30 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
     const metaPartition = useAtomValue(env.getBlockMetaKeyAtom(model.blockId, "web:partition"));
     const webPartition = isBrowser ? browserPartition(model.tabModel.tabId) : partitionOverride || metaPartition || undefined;
     const settingsOpen = useAtomValue(model.browserSettingsOpen);
+    const devToolsId = useAtomValue(model.devToolsTabs)[activeKey];
+    useEffect(() => {
+        if (!isBrowser) return;
+        return env.electron.onBrowserDevToolsChanged((id, open) => {
+            const tabs = globalStore.get(model.devToolsTabs);
+            if (!open) {
+                const key = Object.keys(tabs).find((candidate) => tabs[candidate] === id);
+                if (key == null) return;
+                const next = { ...tabs };
+                delete next[key];
+                globalStore.set(model.devToolsTabs, next);
+                return;
+            }
+            for (const [key, guest] of model.guests) {
+                try {
+                    if (guest.getWebContentsId() !== id) continue;
+                    globalStore.set(model.devToolsTabs, { ...tabs, [key]: id });
+                    break;
+                } catch {
+                    // 网页标签可能仍在挂载。
+                }
+            }
+        });
+    }, [env.electron, isBrowser, model]);
     const workspaceId = useAtomValue(env.atoms.workspaceId);
     const waveTab = useAtomValue(model.tabModel.tabAtom);
     const workspacePrefix = (workspaceId ?? model.tabModel.tabId).slice(0, 8);
@@ -1229,6 +1243,8 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
         const navigateListener = (e: Electron.DidFrameNavigateEvent | Electron.DidNavigateInPageEvent) => {
             if (!e.isMainFrame) return;
             clearLoadError();
+            // 这是 WebView 已完成的导航。元数据回传时无需再次加载。
+            if (activeKey === "url") metaUrlRef.current = e.url;
             model.handleNavigate(e.url, activeKey);
         };
         const startLoadingHandler = () => {
@@ -1243,7 +1259,7 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
             setBgColor();
         };
         const failLoadHandler = (e: Electron.DidFailLoadEvent) => {
-            if (!e.isMainFrame || e.errorCode === -3) return;
+            if (!e.isMainFrame || e.errorCode === -3 || model.willRetryAddressLoad(webview, e)) return;
             setLoadErrors((previous) => ({
                 ...previous,
                 [activeKey]: { url: e.validatedURL, description: e.errorDescription },
@@ -1380,6 +1396,9 @@ const WebView = memo(({ model, onFailLoad, blockRef, initialSrc }: WebViewProps)
                         );
                     })}
                 </div>
+                {isBrowser && !settingsOpen && devToolsId != null && (
+                    <BrowserDevToolsDock key={devToolsId} id={devToolsId} electron={env.electron} t={t} />
+                )}
             </MockBoundary>
             <Search {...searchProps} />
             <BookmarkTypeahead model={model} blockRef={blockRef} />

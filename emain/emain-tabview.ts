@@ -3,7 +3,7 @@
 
 // [INPUT]: 读取 Electron 标签页与 Web 区块会话。
 // [OUTPUT]: 创建与缓存工作区标签页视图。
-// [POS]: 将网页导航交给当前标签页的浏览器。为延迟导航和表单保留原生窗口。
+// [POS]: 按全局设置打开 Wave 链接。为内置浏览器的延迟导航和表单保留原生窗口。
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { browserSessionOwner } from "./browser-settings";
@@ -318,11 +318,17 @@ export async function getOrCreateWebViewForTab(waveWindowId: string, tabId: stri
     tabView.lastUsedTs = Date.now();
     setWaveTabView(tabId, tabView);
     tabView.waveTabId = tabId;
-    const openWebUrl = (url: string) => {
+    const openWebUrl = (url: string, fromBrowser = false) => {
         if (/^https?:\/\//i.test(url)) {
-            void RpcApi.CreateBlockCommand(ElectronWshClient, {
-                tabid: tabId, blockdef: { meta: { view: "web", url } }, focused: true,
-            }).catch((err) => console.error("Could not open browser tab", err));
+            void (async () => {
+                if (!fromBrowser && (await RpcApi.GetFullConfigCommand(ElectronWshClient)).settings["web:openlinksinternally"] === false) {
+                    await shell.openExternal(url);
+                    return;
+                }
+                await RpcApi.CreateBlockCommand(ElectronWshClient, {
+                    tabid: tabId, blockdef: { meta: { view: "web", url } }, focused: true,
+                });
+            })().catch((err) => console.error("Could not open browser link", err));
         } else if (url.startsWith("file://")) {
             void shell.openExternal(url);
         }
@@ -343,7 +349,7 @@ export async function getOrCreateWebViewForTab(waveWindowId: string, tabId: stri
                     },
                 };
             }
-            openWebUrl(details.url);
+            openWebUrl(details.url, true);
             return { action: "deny" };
         });
     });

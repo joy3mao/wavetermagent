@@ -7,6 +7,7 @@
 // [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 import { browserSessionOwner, prepareBrowserSession } from "./browser-settings";
+import { setBrowserDevToolsBounds, setBrowserDevToolsOpen } from "./browser-devtools";
 import { appMenuText } from "./emain-menu";
 import { attachWebContextMenu } from "./web-context-menu";
 import { showWebPrompt } from "./web-prompt";
@@ -228,7 +229,14 @@ export function initIpcHandlers() {
 
     electron.app.on("web-contents-created", (_, contents) => {
         if (contents.getType() !== "webview") return;
-        attachWebContextMenu(contents, saveWebImage, appMenuText);
+        attachWebContextMenu(contents, saveWebImage, appMenuText, () => {
+            const host = contents.hostWebContents;
+            const tab = host && getWaveTabViewByWebContentsId(host.id);
+            const win = host && getWaveWindowByWebContentsId(host.id);
+            if (tab && win && browserSessionOwner(contents.session) === tab.waveTabId) {
+                setBrowserDevToolsOpen(win, tab, contents, true);
+            }
+        });
         contents.on("did-create-window", (popup) => attachWebContextMenu(popup.webContents, saveWebImage, appMenuText));
     });
 
@@ -403,6 +411,24 @@ export function initIpcHandlers() {
     electron.ipcMain.handle("prepare-browser-session", (event, blockId: string) => {
         const tab = getWaveTabViewByWebContentsId(event.sender.id);
         return prepareBrowserSession(tab?.waveTabId, blockId);
+    });
+
+    electron.ipcMain.handle("set-browser-devtools-open", (event, id: number, open: boolean) => {
+        const guest = electron.webContents.fromId(id);
+        const tab = getWaveTabViewByWebContentsId(event.sender.id);
+        const win = getWaveWindowByWebContentsId(event.sender.id);
+        if (guest?.hostWebContents !== event.sender || !tab || !win || browserSessionOwner(guest.session) !== tab.waveTabId) {
+            throw new Error("The browser does not belong to this Wave tab.");
+        }
+        setBrowserDevToolsOpen(win, tab, guest, open);
+    });
+
+    electron.ipcMain.on("set-browser-devtools-bounds", (event, id: number, rect: electron.Rectangle | null) => {
+        const guest = electron.webContents.fromId(id);
+        const tab = getWaveTabViewByWebContentsId(event.sender.id);
+        if (guest?.hostWebContents !== event.sender || !tab || browserSessionOwner(guest.session) !== tab.waveTabId) return;
+        if (rect != null && ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return;
+        setBrowserDevToolsBounds(id, rect);
     });
 
     electron.ipcMain.handle("clear-webview-storage", async (event, webContentsId: number) => {

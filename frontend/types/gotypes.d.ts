@@ -1418,6 +1418,12 @@ declare global {
         "web:openlinksinternally"?: boolean;
         "web:defaulturl"?: string;
         "web:defaultsearch"?: string;
+        "web:cdpenabled"?: boolean;
+        "web:cdpport"?: number;
+        "web:proxymode"?: string;
+        "web:proxyserver"?: string;
+        "web:proxybypass"?: string;
+        "web:proxypacurl"?: string;
         "autoupdate:*"?: boolean;
         "autoupdate:enabled"?: boolean;
         "autoupdate:intervalms"?: number;

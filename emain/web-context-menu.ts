@@ -12,7 +12,7 @@ import { clipboard, Menu, type ContextMenuParams, type MenuItemConstructorOption
 
 type SaveImage = (contents: WebContents, url: string) => void;
 
-export function webMenuItems(contents: WebContents, params: ContextMenuParams, saveImage: SaveImage, translate = (text: string) => text) {
+export function webMenuItems(contents: WebContents, params: ContextMenuParams, saveImage: SaveImage, translate = (text: string) => text, prepareInspector?: () => void) {
     const items: MenuItemConstructorOptions[] = [];
     const { editFlags, isEditable, linkURL, srcURL, mediaType, hasImageContents } = params;
 
@@ -59,15 +59,16 @@ export function webMenuItems(contents: WebContents, params: ContextMenuParams, s
     }
     separate();
     add("Inspect Element", () => {
+        prepareInspector?.();
         contents.inspectElement(params.x, params.y);
         contents.devToolsWebContents?.focus();
     });
     return items;
 }
 
-export function attachWebContextMenu(contents: WebContents, saveImage: SaveImage, translate = (text: string) => text) {
+export function attachWebContextMenu(contents: WebContents, saveImage: SaveImage, translate = (text: string) => text, prepareInspector?: () => void) {
     contents.on("context-menu", (event, params) => {
         event.preventDefault();
-        Menu.buildFromTemplate(webMenuItems(contents, params, saveImage, translate)).popup({ frame: params.frame });
+        Menu.buildFromTemplate(webMenuItems(contents, params, saveImage, translate, prepareInspector)).popup({ frame: params.frame });
     });
 }
